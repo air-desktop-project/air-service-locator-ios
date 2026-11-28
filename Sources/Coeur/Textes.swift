@@ -251,6 +251,23 @@ extension EtatDEcho {
         }
     }
 
+    /// Le mot de la colonne « Écho » du tableau des machines : le verdict
+    /// sans le mot « Écho », que l'en-tête dit déjà.
+    var libelleCourt: String {
+        switch verdict {
+        case .verifie:
+            switch depuis {
+            case .exterieur?: "vérifié, du dehors"
+            case .interieur?: "vérifié, de l'intérieur"
+            default: "vérifié"
+            }
+        case .injoignable: "injoignable"
+        case .autreCle: "autre clé"
+        case .enCours: "en cours"
+        case let .inconnu(mot): mot
+        }
+    }
+
     /// Par où, quand, par qui — et ce qu'une preuve de l'intérieur ne dit
     /// pas.
     var detail: String {

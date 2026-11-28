@@ -7,8 +7,8 @@ import SwiftUI
 /// # Un tableau, pour que la colonne suivante soit une ligne
 ///
 /// Un `Table` SwiftUI : chaque colonne est un `TableColumn`, triable par son
-/// en-tête quand elle a une `value`. Ajouter l'état de la clé ou l'écho, c'est
-/// ajouter une colonne ici — rien d'autre ne bouge.
+/// en-tête quand elle a une `value`. Ajouter l'état de la clé, c'est ajouter
+/// une colonne ici — rien d'autre ne bouge.
 ///
 /// **Les capacités en icônes** (0.34.0) : une antenne pour « annonce », une
 /// loupe pour « lecture » (``Capacite/symbole``), toujours à la même place —
@@ -16,6 +16,13 @@ import SwiftUI
 /// lise de haut en bas. Aucune capacité : un tiret barré. Le mot est dans
 /// l'infobulle et pour VoiceOver. **Services** : le nombre de services que
 /// l'annuaire connaît sur la machine, quel que soit leur état.
+///
+/// **L'écho** (0.35.0) : la pastille et le verdict en un mot court ; le
+/// libellé entier, par où, quand et par qui, dans l'infobulle. Pas
+/// d'``EtatDEchoVue`` ici : son détail porte le `.fixedSize` vertical qui,
+/// sous un `Table`, fait cesser tout dessin de la fenêtre (voir la légende).
+/// Le tri range du pire au meilleur : autre clé, injoignable, en cours,
+/// pas d'écho, de l'intérieur, du dehors.
 ///
 /// **Ouvrir une machine** : double-clic ou Retour sur sa ligne (l'action
 /// première du tableau, comme dans le Finder), ou « Ouvrir » au clic droit.
@@ -84,6 +91,10 @@ struct MachinesFenetreVue: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .width(min: 60, ideal: 70, max: 90)
+            TableColumn(TextesEcho.titre, value: \.rangDeLEcho) { machine in
+                CelluleDEcho(echo: machine.echo)
+            }
+            .width(min: 110, ideal: 150)
             TableColumn("Adresses IP") { machine in
                 let adresses = machine.adresses
                 if adresses.isEmpty {
@@ -134,7 +145,37 @@ private struct IconesDeCapacites: View {
     }
 }
 
+/// L'écho d'une machine dans une cellule : une ligne, jamais plus.
+private struct CelluleDEcho: View {
+    let echo: EtatDEcho?
+
+    var body: some View {
+        if let echo {
+            HStack(spacing: 6) {
+                Circle().fill(echo.teinte).frame(width: 8, height: 8)
+                Text(echo.libelleCourt).lineLimit(1)
+            }
+            .help(echo.detail.isEmpty ? echo.libelle : "\(echo.libelle) — \(echo.detail)")
+        } else {
+            Text("aucun").foregroundStyle(.secondary)
+                .help("\(TextesEcho.absent). \(TextesEcho.commentLeLancer)")
+        }
+    }
+}
+
 private extension Machine {
+    /// Le tri de la colonne « Écho » : du pire au meilleur, pour qu'une
+    /// autre clé — l'alerte que l'écho est fait pour lever — vienne en tête.
+    var rangDeLEcho: Int {
+        guard let echo else { return 3 }
+        switch echo.verdict {
+        case .autreCle: return 0
+        case .injoignable: return 1
+        case .enCours, .inconnu: return 2
+        case .verifie: return echo.depuis == .exterieur ? 5 : 4
+        }
+    }
+
     /// Le tri de la colonne « Capacités » : aucune, lecture, annonce, les
     /// deux — un rang par combinaison, pour que les mêmes se suivent.
     var rangDesCapacites: Int {
