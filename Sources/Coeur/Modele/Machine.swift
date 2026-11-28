@@ -15,6 +15,24 @@ enum Capacite: String, CaseIterable, Hashable, Sendable {
         case .lecture: "lecture"
         }
     }
+
+    /// Le symbole SF qui la dit là où il n'y a pas la place d'un mot — la
+    /// colonne « Capacités » du tableau des machines. Une antenne pour celle
+    /// qui émet, une loupe pour celle qui cherche.
+    var symbole: String {
+        switch self {
+        case .annonce: "antenna.radiowaves.left.and.right"
+        case .lecture: "magnifyingglass"
+        }
+    }
+
+    /// Ce que dit l'infobulle de l'icône : le libellé, et ce qu'il permet.
+    var explication: String {
+        switch self {
+        case .annonce: "annonce — ses daemons peuvent annoncer leurs ports"
+        case .lecture: "lecture — elle peut demander où joindre un service"
+        }
+    }
 }
 
 /// Une machine déclarée depuis l'application — celle qui sert un service comme

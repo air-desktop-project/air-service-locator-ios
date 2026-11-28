@@ -7,8 +7,15 @@ import SwiftUI
 /// # Un tableau, pour que la colonne suivante soit une ligne
 ///
 /// Un `Table` SwiftUI : chaque colonne est un `TableColumn`, triable par son
-/// en-tête quand elle a une `value`. Ajouter la capacité, l'état de la clé ou
-/// l'écho, c'est ajouter une colonne ici — rien d'autre ne bouge.
+/// en-tête quand elle a une `value`. Ajouter l'état de la clé ou l'écho, c'est
+/// ajouter une colonne ici — rien d'autre ne bouge.
+///
+/// **Les capacités en icônes** (0.34.0) : une antenne pour « annonce », une
+/// loupe pour « lecture » (``Capacite/symbole``), toujours à la même place —
+/// une capacité absente laisse son emplacement vide, pour qu'une colonne se
+/// lise de haut en bas. Aucune capacité : un tiret barré. Le mot est dans
+/// l'infobulle et pour VoiceOver. **Services** : le nombre de services que
+/// l'annuaire connaît sur la machine, quel que soit leur état.
 ///
 /// **Ouvrir une machine** : double-clic ou Retour sur sa ligne (l'action
 /// première du tableau, comme dans le Finder), ou « Ouvrir » au clic droit.
@@ -66,6 +73,17 @@ struct MachinesFenetreVue: View {
                 }
             }
             .width(min: 140, ideal: 200)
+            TableColumn("Capacités", value: \.rangDesCapacites) { machine in
+                IconesDeCapacites(capacites: machine.capacites)
+            }
+            .width(min: 70, ideal: 80, max: 100)
+            TableColumn("Services", value: \.services.count) { machine in
+                Text(machine.services.count, format: .number)
+                    .monospacedDigit()
+                    .foregroundStyle(machine.services.isEmpty ? .secondary : .primary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .width(min: 60, ideal: 70, max: 90)
             TableColumn("Adresses IP") { machine in
                 let adresses = machine.adresses
                 if adresses.isEmpty {
@@ -89,5 +107,37 @@ struct MachinesFenetreVue: View {
         } primaryAction: { ids in
             if let id = ids.first, ids.count == 1 { etat.page = .machine(id) }
         }
+    }
+}
+
+/// Les capacités d'une machine, une icône chacune, à une place fixe.
+private struct IconesDeCapacites: View {
+    let capacites: Set<Capacite>
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if capacites.isEmpty {
+                Image(systemName: "nosign").foregroundStyle(.secondary)
+                    .help("aucune capacité")
+            } else {
+                ForEach(Capacite.allCases, id: \.self) { capacite in
+                    Image(systemName: capacite.symbole)
+                        .frame(width: 18)
+                        // Absente : l'emplacement reste, l'icône non.
+                        .opacity(capacites.contains(capacite) ? 1 : 0)
+                        .help(capacite.explication)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(capacites.isEmpty ? "aucune capacité" : Capacite.allCases.filter { capacites.contains($0) }.map(\.libelle).joined(separator: ", "))
+    }
+}
+
+private extension Machine {
+    /// Le tri de la colonne « Capacités » : aucune, lecture, annonce, les
+    /// deux — un rang par combinaison, pour que les mêmes se suivent.
+    var rangDesCapacites: Int {
+        (capacites.contains(.annonce) ? 2 : 0) + (capacites.contains(.lecture) ? 1 : 0)
     }
 }
