@@ -136,13 +136,25 @@ final class AnnuaireReel: Annuaire, @unchecked Sendable {
     // MARK: - Le natif
 
     /// Exécute `travail` sur la file de fond, et rend ce qu'il rend.
+    ///
+    /// **`SansGeste` traverse ici.** Une valeur locale à la tâche ne suit pas
+    /// un bloc déposé sur une file : on la lit dans la tâche qui appelle, et
+    /// on la pose pour la durée du bloc. La file est série, donc un seul bloc
+    /// la voit à la fois, et chacun retrouve la sienne.
     private func surLaFile<T: Sendable>(_ travail: @escaping @Sendable () throws -> T) async throws -> T {
-        try await withCheckedThrowingContinuation { suite in
+        let interdit = SansGeste.actif
+        return try await withCheckedThrowingContinuation { suite in
             file.async {
+                self.gesteInterdit = interdit
+                defer { self.gesteInterdit = false }
                 suite.resume(with: Result { try travail() })
             }
         }
     }
+
+    /// Vrai le temps d'un bloc lancé sous ``SansGeste`` : `requete` ne
+    /// reconnecte pas, elle échoue. Lu et écrit sur `file` seulement.
+    private var gesteInterdit = false
 
     /// Le handle, créé et réglé à la première demande.
     private func handleOuCreer() throws -> OpaquePointer {
@@ -266,7 +278,13 @@ final class AnnuaireReel: Annuaire, @unchecked Sendable {
     }
 
     /// Une requête de `protocole.md` §2 : méthode, chemin, corps JSON.
+    ///
+    /// Sans connexion vivante, elle se reconnecte — c'est un Touch ID —, sauf
+    /// sous ``SansGeste`` : elle échoue alors, et rien n'est demandé.
     private func requete(_ methode: String, _ chemin: String, _ corps: Data? = nil) throws -> (statut: Int, corps: Data) {
+        if gesteInterdit, handle == nil || !connecte() {
+            throw ErreurAnnuaire.reseau("connexion tombée — elle ne se rouvre pas sans geste")
+        }
         let handle = try handleOuCreer()
         if !connecte() { try connecter() }
         var sortie = [UInt8](repeating: 0, count: 64 * 1024)

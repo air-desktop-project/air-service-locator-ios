@@ -66,7 +66,15 @@ struct ServiceLocatorMacApp: App {
             // ouvert. Le prix, choisi par Thierry : Touch ID au démarrage.
             let donnees = Donnees()
             _donnees = State(initialValue: donnees)
-            if let reelle { Task { await donnees.recharger(reelle) } }
+            // Puis la relève, toutes les quinze secondes, sans geste
+            // (``Donnees/releverSansCesse(_:)``) : l'écran suit l'annuaire
+            // au lieu de garder l'état du lancement.
+            if let reelle {
+                Task {
+                    await donnees.recharger(reelle)
+                    donnees.releverSansCesse(reelle)
+                }
+            }
         case let .inutilisable(message):
             _faute = State(initialValue: message)
         case .absent:
