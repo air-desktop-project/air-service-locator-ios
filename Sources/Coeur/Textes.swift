@@ -339,6 +339,23 @@ enum TextesDomaines {
     static let voieTombee = "Voie tombée"
     static let paireReglee = "Paire réglée"
     static let paireMalReglee = "Paire mal réglée"
+
+    // Où un membre se joint, et ce qu'il reste de l'adresse déclarée
+    // (décisions 57 et 81) — à la lettre : Android dit les mêmes.
+    static let seJoint = "Se joint à"
+    static let aucuneAdressePubliee = "aucune adresse publiée : l'adresse déclarée à l'inscription sert"
+    static let adresseDeclaree = "Adresse déclarée à l'inscription"
+    static let declareeNeSertPlus = "ne sert plus : le membre publie ses adresses"
+    static let declareeParmiLesPubliees = "figure aussi parmi les adresses publiées"
+    /// Le texte d'aide de la tuile : ce qui est figé, ce qui suit.
+    static let adressesAide = "L'identifiant et l'adresse déclarée sont ceux que la machine a présentés à l'inscription : l'annuaire ne les laisse pas modifier. Mais chaque membre publie lui-même aux racines les adresses où il se joint (--locator), et les republie quand elles changent : un changement de préfixe se suit sans rien retirer. L'adresse déclarée ne sert que pour un membre qui n'en publie aucune. Changer de machine, c'est retirer l'annuaire puis en déclarer un nouveau ; entre-temps, ses domaines reviennent aux racines."
+
+    /// Ce qu'on dit de l'adresse déclarée d'un membre : qu'elle ne sert
+    /// plus, qu'elle sert seule, ou qu'elle figure parmi ses locateurs.
+    static func adresseDeclareeDite(_ membre: AnnuaireLocal) -> String {
+        if membre.locateurs.isEmpty { return aucuneAdressePubliee }
+        return membre.adresseDeclareeSert ? declareeParmiLesPubliees : declareeNeSertPlus
+    }
     /// Ce qu'on dit d'une valeur absente ou inconnue.
     static let inconnu = "—"
 

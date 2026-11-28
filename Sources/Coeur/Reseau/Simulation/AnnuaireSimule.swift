@@ -398,7 +398,8 @@ actor AnnuaireSimule: Annuaire {
         guard annuairesDuBanc.contains(where: { $0.annuaire == annuaire }) else { throw ErreurAnnuaire.introuvable }
         annuairesDuBanc = annuairesDuBanc.map { a in
             guard a.annuaire == annuaire else { return a }
-            return AnnuaireLocal(membre: a.membre, annuaire: a.annuaire, etat: .retiree, adresse: a.adresse, expireLe: a.expireLe)
+            return AnnuaireLocal(membre: a.membre, annuaire: a.annuaire, etat: .retiree, adresse: a.adresse, expireLe: a.expireLe,
+                                 locateurs: a.locateurs)
         }
         for indice in domainesDuBanc.indices where domainesDuBanc[indice].hebergePar == .annuaire(annuaire) {
             let d = domainesDuBanc[indice]
@@ -411,7 +412,8 @@ actor AnnuaireSimule: Annuaire {
         guard annuairesDuBanc.contains(where: { $0.membre == membre && $0.annuaire == annuaire }) else { throw ErreurAnnuaire.introuvable }
         annuairesDuBanc = annuairesDuBanc.map { a in
             guard a.membre == membre else { return a }
-            return AnnuaireLocal(membre: a.membre, annuaire: a.annuaire, etat: .retiree, adresse: a.adresse, expireLe: a.expireLe)
+            return AnnuaireLocal(membre: a.membre, annuaire: a.annuaire, etat: .retiree, adresse: a.adresse, expireLe: a.expireLe,
+                                 locateurs: a.locateurs)
         }
     }
 
@@ -423,13 +425,23 @@ actor AnnuaireSimule: Annuaire {
     }
 
     /// Pour les essais : ce que ferait la machine en présentant le code, puis
-    /// les racines en l'acceptant.
-    func accepterAnnuaire(adresse: String) -> Identifiant? {
+    /// les racines en l'acceptant — et, avec `locateurs`, les adresses
+    /// qu'elle publie ensuite (`--locator`).
+    func accepterAnnuaire(adresse: String, locateurs: [String] = []) -> Identifiant? {
         guard let indice = annuairesDuBanc.firstIndex(where: { $0.adresse == adresse && $0.etat == .attendue }) else { return nil }
         let membre = Self.neuf(.annuaire)
         let titulaire = annuairesDuBanc[indice].annuaire ?? membre
-        annuairesDuBanc[indice] = AnnuaireLocal(membre: membre, annuaire: titulaire, etat: .acceptee, adresse: adresse, expireLe: nil)
+        annuairesDuBanc[indice] = AnnuaireLocal(membre: membre, annuaire: titulaire, etat: .acceptee, adresse: adresse, expireLe: nil,
+                                                locateurs: locateurs)
         return membre
+    }
+
+    /// Pour les essais : un membre qui republie ses adresses — un préfixe
+    /// IPv6 qui change, et l'adresse déclarée qui reste.
+    func publier(_ locateurs: [String], pour membre: Identifiant) {
+        for indice in annuairesDuBanc.indices where annuairesDuBanc[indice].membre == membre {
+            annuairesDuBanc[indice].locateurs = locateurs
+        }
     }
 
     // MARK: - Les nouvelles

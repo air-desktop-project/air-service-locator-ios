@@ -129,6 +129,30 @@ struct AnnuaireLocal: Identifiable, Hashable, Sendable {
     /// Ce que la racine qui répond sait de la voie de fédération de ce membre
     /// vers elle (`voie`, décision 86) ; absent sans rapport de lui.
     var voie: Voie? = nil
+    /// Les adresses que ce membre publie lui-même aux racines (`locateurs`,
+    /// décision 57 ; `--locator`), et qu'il republie quand les siennes
+    /// changent ; vide s'il n'en publie aucune.
+    ///
+    /// **C'EST ICI QU'IL SE JOINT, PAS À L'ADRESSE DÉCLARÉE.** Celle-ci est
+    /// figée à l'inscription : qu'un préfixe IPv6 change, et elle ne mène plus
+    /// nulle part, alors que les locateurs ont suivi. Les racines n'en font
+    /// qu'un repli, pour qui ne publie rien (décision 81) — c'est ce que
+    /// rend `asl where <n-…> asl-directory`, et que l'application lit ici :
+    /// la voie appareil n'a pas ce chemin (décision 86), mais
+    /// `GET /v1/annuaires` porte les mêmes locateurs, membre par membre.
+    var locateurs: [String] = []
+
+    /// Où joindre ce membre maintenant, dans l'ordre où les racines le
+    /// rendent : ses locateurs publiés, sinon l'adresse déclarée — la règle
+    /// des racines (décision 81), ni plus, ni moins.
+    var ouLeJoindre: [String] { locateurs.isEmpty ? [adresse] : locateurs }
+
+    /// L'adresse déclarée sert-elle encore ? Oui si le membre ne publie
+    /// rien, ou si elle figure parmi ce qu'il publie. Une adresse s'écrit
+    /// en hexadécimal sans casse imposée : on compare sans elle.
+    var adresseDeclareeSert: Bool {
+        locateurs.isEmpty || locateurs.contains { $0.caseInsensitiveCompare(adresse) == .orderedSame }
+    }
 
     /// `paire` : `seul`, `reglee`, `sans-peer`, `peer-inconnu`.
     enum Paire: Hashable, Sendable {
@@ -260,8 +284,16 @@ enum ReponsesDomaines {
             return AnnuaireLocal(membre: id(o["membre"], .annuaire), annuaire: id(o["annuaire"], .annuaire),
                                  etat: .init(etat), adresse: adresse, expireLe: date(o["expire_a"]),
                                  paire: chaine(o["paire"]).map(AnnuaireLocal.Paire.init),
-                                 voie: chaine(o["voie"]).map(AnnuaireLocal.Voie.init))
+                                 voie: chaine(o["voie"]).map(AnnuaireLocal.Voie.init),
+                                 locateurs: chaines(o["locateurs"]))
         }
+    }
+
+    /// Une liste de chaînes non vides : absente, d'un autre type, ou un
+    /// élément qui n'est pas une chaîne, et ce qui ne se lit pas est laissé
+    /// — jamais toute la liste des annuaires.
+    private static func chaines(_ valeur: Any?) -> [String] {
+        (valeur as? [Any] ?? []).compactMap(chaine)
     }
 
     /// `POST /v1/annuaires`, `POST /v1/annuaires/{n}/membres`.

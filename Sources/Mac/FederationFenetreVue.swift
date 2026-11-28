@@ -60,6 +60,48 @@ struct EtiquetteDeVoie: View {
     }
 }
 
+/// Où un membre se joint maintenant : ses locateurs publiés, un par ligne,
+/// la voie en regard ; sans locateur, l'adresse déclarée — et on le dit.
+///
+/// **LA RÈGLE DES RACINES, PAS UNE AUTRE** (décision 81) : c'est ce que
+/// rend `asl where <n-…> asl-directory`, lu ici dans `GET /v1/annuaires`
+/// que la relève relit déjà — aucune requête de plus, aucun Touch ID.
+struct AdressesDuMembre: View {
+    let membre: AnnuaireLocal
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(Array(membre.ouLeJoindre.enumerated()), id: \.offset) { rang, adresse in
+                HStack(spacing: 10) {
+                    TexteFixe(adresse)
+                    if rang == 0 { EtiquetteDeVoie(voie: membre.voie) }
+                }
+            }
+            if membre.locateurs.isEmpty {
+                Text(TextesDomaines.aucuneAdressePubliee).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// L'adresse déclarée à l'inscription, et ce qu'il en reste : en retrait
+/// quand elle ne sert plus, avec la mention qui dit pourquoi.
+struct AdresseDeclaree: View {
+    let membre: AnnuaireLocal
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            TexteFixe(membre.adresse, secondaire: !membre.adresseDeclareeSert)
+            // Sans locateur, « elle sert » se dit déjà sous « Se joint à ».
+            if membre.etat == .acceptee, !membre.locateurs.isEmpty {
+                // En gris, et non en alerte : ce n'est pas une panne, c'est
+                // le membre qui fait ce qu'on attend de lui.
+                Text(TextesDomaines.adresseDeclareeDite(membre)).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
 /// Les feuilles de l'annuaire local.
 enum FeuilleAnnuaire: Identifiable {
     /// Déclarer un annuaire (`nil`) ou le second membre d'un titulaire.
@@ -162,11 +204,16 @@ struct AnnuaireLocalFenetreVue: View {
             if let membre = titulaire.membre {
                 LigneAGeste("Identifiant") { TexteFixe(membre.texte) } geste: { BoutonCopier(membre.texte) }
             }
-            LigneAGeste("Adresse") {
-                HStack(spacing: 10) {
-                    TexteFixe(titulaire.adresse)
-                    if titulaire.etat == .acceptee { EtiquetteDeVoie(voie: titulaire.voie) }
-                }
+            // Où il se joint maintenant, d'abord ; l'adresse déclarée
+            // ensuite, nommée comme telle — elle ment après un changement de
+            // préfixe, ses locateurs non.
+            if titulaire.etat == .acceptee {
+                LigneAGeste(TextesDomaines.seJoint) {
+                    AdressesDuMembre(membre: titulaire)
+                } geste: { BoutonCopier(titulaire.ouLeJoindre.joined(separator: "\n")) }
+            }
+            LigneAGeste(TextesDomaines.adresseDeclaree) {
+                AdresseDeclaree(membre: titulaire)
             } geste: { BoutonCopier(titulaire.adresse) }
             LigneAGeste("Second membre") {
                 if seconds.isEmpty {
@@ -179,9 +226,10 @@ struct AnnuaireLocalFenetreVue: View {
                                 second.etat.badge
                             }
                             if second.membre != nil {
-                                HStack(spacing: 10) {
-                                    TexteFixe(second.adresse, secondaire: true)
-                                    if second.etat == .acceptee { EtiquetteDeVoie(voie: second.voie) }
+                                if second.etat == .acceptee { AdressesDuMembre(membre: second) }
+                                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                    Text("\(TextesDomaines.adresseDeclaree) :").font(.caption).foregroundStyle(.secondary)
+                                    AdresseDeclaree(membre: second)
                                 }
                             }
                         }
@@ -220,7 +268,7 @@ struct AnnuaireLocalFenetreVue: View {
             } geste: {
                 if let n, titulaire.etat == .acceptee { Button("Confier un domaine…") { feuille = .confier(annuaire: n) } }
             }
-            Text("L'identifiant et l'adresse sont ceux que la machine a présentés à l'inscription : l'annuaire ne les laisse pas modifier. Changer de machine ou d'adresse, c'est retirer l'annuaire puis en déclarer un nouveau ; entre-temps, ses domaines reviennent aux racines.")
+            Text(TextesDomaines.adressesAide)
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let n {
                 PiedDestructif(explication: TextesDomaines.confirmerRetrait, titre: "\(TextesDomaines.retirer)…") { aRetirer = n }
