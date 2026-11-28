@@ -61,8 +61,7 @@ struct MachineFenetreVue: View {
                         Divider()
                         LigneAGeste("Capacités") {
                             VStack(alignment: .leading, spacing: 2) {
-                                if machine.capacites.contains(.annonce) { Text("annonce — ses daemons peuvent annoncer leurs ports") }
-                                if machine.capacites.contains(.lecture) { Text("lecture — elle peut demander où joindre un service") }
+                                ForEach(Capacite.allCases.filter { machine.capacites.contains($0) }, id: \.self) { Text($0.explication) }
                                 if machine.capacites.isEmpty { Text("aucune").foregroundStyle(.secondary) }
                             }
                         } geste: {
