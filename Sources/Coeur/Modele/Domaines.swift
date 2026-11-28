@@ -38,6 +38,12 @@ struct Domaine: Identifiable, Hashable, Sendable {
     /// confie pas à un annuaire local et ne se supprime pas. Absent ou
     /// inconnu : un domaine ordinaire.
     var estRacine = false
+    /// Le **repli aux racines** est permis (`"roots_fallback":"allowed"`,
+    /// annuaire ≥ 0.52.0, décision 113) : quand l'annuaire local se tait,
+    /// les machines du domaine tiennent leur bail chez les racines. L'annuaire
+    /// ne le rend que si l'hébergement VAUT — un domaine servi par les racines
+    /// n'a rien à replier. Absent, ou une valeur inconnue : pas de repli.
+    var repliAuxRacines = false
 
     /// L'alias, ou l'identifiant ENTIER : ce qu'un menu ou un titre en dit.
     /// L'abrégé (`d-4M7F…DEVD`) ne distingue pas à coup sûr deux domaines
@@ -227,7 +233,8 @@ enum ReponsesDomaines {
         }
         return Domaine(id: d, proprietaire: proprietaire, alias: objet["alias"] as? String, hebergePar: hebergeur,
                        droits: objet["droits"] as? [String] ?? [], machines: machines,
-                       estRacine: (objet["sorte"] as? String) == "racine")
+                       estRacine: (objet["sorte"] as? String) == "racine",
+                       repliAuxRacines: (objet["roots_fallback"] as? String) == "allowed")
     }
 
     /// `GET /v1/domaines`.

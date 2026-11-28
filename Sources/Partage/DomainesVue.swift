@@ -167,6 +167,9 @@ struct DomaineVue: View {
     @State private var confirmeSuppression = false
     @State private var erreur: String?
     @State private var services: [Identifiant: [Service]] = [:]
+    /// Un geste d'hébergement en vol : l'interrupteur ne se rebascule pas
+    /// avant que l'annuaire ait répondu.
+    @State private var enCours = false
 
     private var estAMoi: Bool { domaine?.proprietaire == session.compte?.identifiant }
 
@@ -225,6 +228,24 @@ struct DomaineVue: View {
                             Button("\(TextesDomaines.confier) — \(n.abrege)") { Task { await confier(a: n) } }
                         }
                     }
+                    // Le repli aux racines n'a de sens que confié à un
+                    // annuaire local (décision 113) : servi par les
+                    // racines, il n'y a rien à replier.
+                    if case .annuaire = domaine.hebergePar {
+                        Section {
+                            Toggle(TextesDomaines.repliAuxRacines, isOn: Binding(
+                                get: { domaine.repliAuxRacines },
+                                set: { permis in Task { await permettreLeRepli(domaine, permis) } }))
+                                .disabled(enCours)
+                        } footer: {
+                            Text(TextesDomaines.repliExplication)
+                        }
+                    }
+                } else if domaine.repliAuxRacines {
+                    // Qui n'en décide pas le lit quand même.
+                    Section {
+                        LabeledContent(TextesDomaines.repliAuxRacines, value: TextesDomaines.repliPermis)
+                    }
                 }
 
                 if estAMoi && !domaine.estRacine {
@@ -272,6 +293,17 @@ struct DomaineVue: View {
     private func confier(a annuaire: Identifiant?) async {
         do {
             try await session.annuaire.confier(domaine: id, a: annuaire)
+            await charger()
+        } catch {
+            erreur = error.messageAnnuaire
+        }
+    }
+
+    private func permettreLeRepli(_ domaine: Domaine, _ permis: Bool) async {
+        enCours = true
+        defer { enCours = false }
+        do {
+            try await session.annuaire.permettreLeRepli(domaine, permis)
             await charger()
         } catch {
             erreur = error.messageAnnuaire

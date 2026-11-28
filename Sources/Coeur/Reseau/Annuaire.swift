@@ -222,7 +222,14 @@ protocol Annuaire: Sendable {
     func ranger(machine: Identifiant, dans domaine: Identifiant?) async throws
     /// `PUT /v1/domaines/{d}/hebergeur` vers un annuaire local accepté, ou
     /// `DELETE` avec `nil` : rendu aux racines.
-    func confier(domaine: Identifiant, a annuaire: Identifiant?) async throws
+    ///
+    /// **Le geste dit tout l'hébergement** (décision 113) : un `PUT` sans
+    /// `roots_fallback` RETIRE le repli aux racines. Le champ s'envoie donc
+    /// toujours, et le paramètre n'a pas de valeur par défaut — chaque appel
+    /// dit ce qu'il veut. Pour changer d'annuaire sans y toucher,
+    /// ``Annuaire/confier(domaine:a:)`` relit l'état avant d'écrire. Sans
+    /// annuaire (`DELETE`), il est ignoré : il n'y a plus rien à replier.
+    func confier(domaine: Identifiant, a annuaire: Identifiant?, repliAuxRacines: Bool) async throws
 
     // MARK: Annuaires locaux (annuaire ≥ 0.27.0)
 
@@ -248,4 +255,30 @@ protocol Annuaire: Sendable {
     /// vivante. **Ne se connecte pas** et ne demande aucun geste : elle lit
     /// ce qui est, pour que l'écran le dise.
     func racineTenue() async -> RacineTenue?
+}
+
+// MARK: - Le repli aux racines, jamais perdu en silence
+
+extension Annuaire {
+    /// Change l'annuaire d'un domaine **en gardant son repli aux racines**
+    /// tel que l'annuaire le tient (décision 113).
+    ///
+    /// Un `PUT` sans le champ retire le réglage : re-confier un domaine, ou le
+    /// confier à l'autre annuaire, le perdrait sans que personne l'ait voulu.
+    /// On relit donc le domaine juste avant d'écrire, plutôt que de se fier à
+    /// une liste lue il y a une minute — et si cette relecture échoue, on
+    /// n'écrit rien. Rendre aux racines (`nil`) n'a rien à garder.
+    func confier(domaine: Identifiant, a annuaire: Identifiant?) async throws {
+        let repli = annuaire == nil ? false : try await self.domaine(domaine).repliAuxRacines
+        try await confier(domaine: domaine, a: annuaire, repliAuxRacines: repli)
+    }
+
+    /// Permet ou retire le repli aux racines d'un domaine confié à un
+    /// annuaire local : le même `PUT`, vers le même annuaire, avec la valeur
+    /// voulue. Un domaine servi par les racines n'en a pas — le geste ne
+    /// s'offre pas, et ici il se refuse sans rien envoyer.
+    func permettreLeRepli(_ domaine: Domaine, _ permis: Bool) async throws {
+        guard case let .annuaire(n) = domaine.hebergePar else { throw ErreurAnnuaire.introuvable }
+        try await confier(domaine: domaine.id, a: n, repliAuxRacines: permis)
+    }
 }

@@ -143,6 +143,76 @@ struct DomainesEssais {
         #expect(try await banc.domaine(domaine.id).hebergePar == .racines)
     }
 
+    // MARK: - Le repli aux racines (annuaire 0.52.0, décision 113)
+
+    /// `"roots_fallback":"allowed"` le permet ; absent, ou une valeur que
+    /// l'application ne connaît pas, il ne l'est pas.
+    @Test func leRepliSeLitDansLaListe() {
+        let corps = Self.json("""
+        [{"domaine":"\(Self.d1.texte)","proprietaire":"\(Self.moi.texte)","heberge_par":"\(Self.n1.texte)","roots_fallback":"allowed","droits":["administrer"]},
+         {"domaine":"\(Self.d2.texte)","proprietaire":"\(Self.moi.texte)","heberge_par":"\(Self.n1.texte)","droits":["administrer"]},
+         {"domaine":"\(Self.d2.texte)","proprietaire":"\(Self.moi.texte)","heberge_par":"\(Self.n1.texte)","roots_fallback":true,"droits":[]}]
+        """)
+        let domaines = ReponsesDomaines.domaines(corps)
+        #expect(domaines.map(\.repliAuxRacines) == [true, false, false])
+        #expect(domaines[0].hebergePar == .annuaire(Self.n1))
+    }
+
+    /// Le corps du `PUT` porte TOUJOURS le champ, `false` compris, et dans
+    /// l'ordre que lit l'annuaire : `annuaire`, puis `roots_fallback`.
+    @Test func leCorpsDuPutPorteToujoursLeRepli() {
+        #expect(String(decoding: AnnuaireReel.corpsDHebergeur(annuaire: Self.n1, repliAuxRacines: true), as: UTF8.self)
+                == #"{"annuaire":"\#(Self.n1.texte)","roots_fallback":true}"#)
+        #expect(String(decoding: AnnuaireReel.corpsDHebergeur(annuaire: Self.n1, repliAuxRacines: false), as: UTF8.self)
+                == #"{"annuaire":"\#(Self.n1.texte)","roots_fallback":false}"#)
+    }
+
+    /// Changer d'annuaire garde le repli ; l'interrupteur le pose et le
+    /// retire ; rendre aux racines l'efface, et il ne revient pas seul.
+    @Test func leRepliSeGardeQuandOnReconfie() async throws {
+        let banc = try await bancOuvert()
+        let id = try #require(try await banc.domaines().first).id
+        _ = try await banc.declarerAnnuaire(adresse: "nas.example.org:6630")
+        _ = try await banc.declarerAnnuaire(adresse: "nas2.example.org:6630")
+        let premier = try #require(await banc.accepterAnnuaire(adresse: "nas.example.org:6630"))
+        let second = try #require(await banc.accepterAnnuaire(adresse: "nas2.example.org:6630"))
+
+        try await banc.confier(domaine: id, a: premier)
+        #expect(try await banc.domaine(id).repliAuxRacines == false)
+        try await banc.permettreLeRepli(try await banc.domaine(id), true)
+        #expect(try await banc.domaine(id).repliAuxRacines)
+        #expect(try await banc.domaine(id).hebergePar == .annuaire(premier))
+
+        // Re-confier au même annuaire, puis à l'autre : le repli reste.
+        try await banc.confier(domaine: id, a: premier)
+        #expect(try await banc.domaine(id).repliAuxRacines)
+        try await banc.confier(domaine: id, a: second)
+        #expect(try await banc.domaine(id).hebergePar == .annuaire(second))
+        #expect(try await banc.domaine(id).repliAuxRacines)
+
+        try await banc.permettreLeRepli(try await banc.domaine(id), false)
+        #expect(try await banc.domaine(id).repliAuxRacines == false)
+        try await banc.permettreLeRepli(try await banc.domaine(id), true)
+
+        // Aux racines, plus rien à replier — et le revenir ne le rallume pas.
+        try await banc.confier(domaine: id, a: nil)
+        #expect(try await banc.domaine(id).repliAuxRacines == false)
+        await #expect(throws: ErreurAnnuaire.introuvable) { try await banc.permettreLeRepli(try await banc.domaine(id), true) }
+        try await banc.confier(domaine: id, a: premier)
+        #expect(try await banc.domaine(id).repliAuxRacines == false)
+    }
+
+    /// Renommer un domaine ne touche pas à son hébergement.
+    @Test func renommerGardeLeRepli() async throws {
+        let banc = try await bancOuvert()
+        let id = try #require(try await banc.domaines().first).id
+        _ = try await banc.declarerAnnuaire(adresse: "nas.example.org:6630")
+        let titulaire = try #require(await banc.accepterAnnuaire(adresse: "nas.example.org:6630"))
+        try await banc.confier(domaine: id, a: titulaire, repliAuxRacines: true)
+        try await banc.definirAliasDeDomaine(id, alias: "Maison")
+        #expect(try await banc.domaine(id).repliAuxRacines)
+    }
+
     /// Le banc n'administre pas les racines : l'écran d'administration ne
     /// s'offre pas.
     @Test func pasDAdministrationPourQuiNAdministrePas() async throws {

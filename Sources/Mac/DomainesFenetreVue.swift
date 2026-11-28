@@ -212,6 +212,8 @@ struct DomaineFenetreVue: View {
     /// Les services des machines d'autres comptes (``ServicesDuDomaine``) ;
     /// ceux des miennes viennent de ``Donnees``.
     @State private var servicesDesAutres: [Identifiant: [Service]] = [:]
+    /// Le repli en cours d'écriture : l'interrupteur attend la réponse.
+    @State private var repliEnCours = false
 
     private var domaine: Domaine? { lecture.domaine(id) }
     private var moi: Identifiant? { session.compte?.identifiant }
@@ -282,6 +284,24 @@ struct DomaineFenetreVue: View {
                 } geste: {
                     if estAMoi && !domaine.estRacine && domaine.peut("rattacher") && lecture.confierPossible { Button("Changer…") { feuille = .hebergement(domaine) } }
                 }
+                // Le repli aux racines (décision 113) : confié à un annuaire
+                // local seulement — servi par les racines, rien à replier.
+                if case .annuaire = domaine.hebergePar {
+                    Divider()
+                    LigneAGeste(TextesDomaines.repliAuxRacines) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(domaine.repliAuxRacines ? TextesDomaines.repliPermis : TextesDomaines.repliRefuse)
+                            Text(TextesDomaines.repliExplication).font(.caption).foregroundStyle(.secondary)
+                        }
+                    } geste: {
+                        if estAMoi && !domaine.estRacine && lecture.confierPossible {
+                            Toggle(TextesDomaines.repliAuxRacines, isOn: Binding(
+                                get: { domaine.repliAuxRacines },
+                                set: { permis in Task { await permettreLeRepli(domaine, permis) } }))
+                                .toggleStyle(.switch).labelsHidden().disabled(repliEnCours)
+                        }
+                    }
+                }
                 Divider()
                 LigneAGeste("Mes droits") {
                     HStack(spacing: 6) { ForEach(domaine.droits, id: \.self) { Badge($0, couleur: Couleurs.accent) } }
@@ -331,6 +351,18 @@ struct DomaineFenetreVue: View {
     private func ranger(_ machine: Identifiant, dans domaine: Identifiant?) async {
         do {
             try await session.annuaire.ranger(machine: machine, dans: domaine)
+            await lecture.charger(session)
+            erreur = nil
+        } catch {
+            erreur = error.messageAnnuaire
+        }
+    }
+
+    private func permettreLeRepli(_ domaine: Domaine, _ permis: Bool) async {
+        repliEnCours = true
+        defer { repliEnCours = false }
+        do {
+            try await session.annuaire.permettreLeRepli(domaine, permis)
             await lecture.charger(session)
             erreur = nil
         } catch {
