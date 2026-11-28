@@ -337,7 +337,7 @@ actor AnnuaireSimule: Annuaire {
         if let alias { guard NomsEtAlias.aliasDeDomaineValide(alias) else { throw ErreurAnnuaire.requeteInvalide("alias") } }
         let d = domainesDuBanc[indice]
         domainesDuBanc[indice] = Domaine(id: d.id, proprietaire: d.proprietaire, alias: alias.map(NomsEtAlias.nfc),
-                                         hebergePar: d.hebergePar, droits: d.droits)
+                                         hebergePar: d.hebergePar, droits: d.droits, repliAuxRacines: d.repliAuxRacines)
     }
 
     func supprimerDomaine(_ id: Identifiant) async throws {
@@ -355,7 +355,7 @@ actor AnnuaireSimule: Annuaire {
         rangements[machine] = domaine
     }
 
-    func confier(domaine: Identifiant, a annuaire: Identifiant?) async throws {
+    func confier(domaine: Identifiant, a annuaire: Identifiant?, repliAuxRacines: Bool) async throws {
         guard let indice = domainesDuBanc.firstIndex(where: { $0.id == domaine }) else { throw ErreurAnnuaire.introuvable }
         if let annuaire {
             guard annuairesDuBanc.contains(where: { $0.estTitulaire && $0.annuaire == annuaire && $0.etat == .acceptee }) else {
@@ -365,6 +365,9 @@ actor AnnuaireSimule: Annuaire {
         let d = domainesDuBanc[indice]
         domainesDuBanc[indice] = Domaine(id: d.id, proprietaire: d.proprietaire, alias: d.alias,
                                          hebergePar: annuaire.map(Domaine.Hebergeur.annuaire) ?? .racines, droits: d.droits)
+        // Comme l'annuaire : le geste dit tout l'hébergement, et le repli ne
+        // vaut qu'avec un annuaire (décision 113).
+        domainesDuBanc[indice].repliAuxRacines = annuaire != nil && repliAuxRacines
     }
 
     func annuairesLocaux() async throws -> [AnnuaireLocal] { annuairesDuBanc }

@@ -963,15 +963,30 @@ extension AnnuaireReel {
         }
     }
 
-    func confier(domaine: Identifiant, a annuaire: Identifiant?) async throws {
+    func confier(domaine: Identifiant, a annuaire: Identifiant?, repliAuxRacines: Bool) async throws {
         let (statut, _) = try await surLaFile {
             if let annuaire {
-                try self.requete("PUT", "/v1/domaines/\(domaine.texte)/hebergeur", try Self.encoder(["annuaire": annuaire.texte]))
+                try self.requete("PUT", "/v1/domaines/\(domaine.texte)/hebergeur",
+                                 Self.corpsDHebergeur(annuaire: annuaire, repliAuxRacines: repliAuxRacines))
             } else {
                 try self.requete("DELETE", "/v1/domaines/\(domaine.texte)/hebergeur")
             }
         }
         guard statut == 204 else { throw Self.refus(statut) }
+    }
+
+    /// Le corps de `PUT /v1/domaines/{d}/hebergeur` :
+    /// `{"annuaire":"n-…","roots_fallback":true|false}`.
+    ///
+    /// **Le champ s'écrit toujours** — `false` compris : l'annuaire lit son
+    /// absence comme `false`, mais l'écrire dit que l'application l'a
+    /// décidé, et un relecteur du fil le voit. **Et dans cet ordre** :
+    /// l'annuaire (0.52.0) lit `annuaire` puis `roots_fallback`, rien
+    /// d'autre ; un dictionnaire ne garantit pas l'ordre de ses clés, d'où
+    /// l'écriture à la main. Le `n-…` est de l'ASCII sans guillemet ni
+    /// barre : rien à échapper.
+    static func corpsDHebergeur(annuaire: Identifiant, repliAuxRacines: Bool) -> Data {
+        Data(#"{"annuaire":"\#(annuaire.texte)","roots_fallback":\#(repliAuxRacines)}"#.utf8)
     }
 
     func annuairesLocaux() async throws -> [AnnuaireLocal] {

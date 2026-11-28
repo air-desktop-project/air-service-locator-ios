@@ -296,6 +296,13 @@ enum TextesDomaines {
     static let domaineRacine = "Domaine racine"
     static let confier = "Confier à mon annuaire local"
     static let rendreAuxRacines = "Rendre aux racines"
+    /// L'interrupteur du repli aux racines (décision 113), et ce qu'il
+    /// coûte : pendant le silence de l'annuaire local, les racines tiennent
+    /// — donc voient — les baux du domaine.
+    static let repliAuxRacines = "Repli aux racines"
+    static let repliExplication = "Si votre annuaire local ne répond plus, les machines du domaine tiennent leur bail chez les racines, et restent joignables. En contrepartie, les racines voient ces baux le temps du silence."
+    static let repliPermis = "permis"
+    static let repliRefuse = "non"
 
     static let annuaireLocal = "Mon annuaire local"
     static let aucunAnnuaire = "Aucun annuaire local déclaré."
