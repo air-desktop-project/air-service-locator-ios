@@ -300,7 +300,8 @@ enum TextesDomaines {
     /// coûte : pendant le silence de l'annuaire local, les racines tiennent
     /// — donc voient — les baux du domaine.
     static let repliAuxRacines = "Repli aux racines"
-    static let repliExplication = "Si votre annuaire local ne répond plus, les machines du domaine tiennent leur bail chez les racines, et restent joignables. En contrepartie, les racines voient ces baux le temps du silence."
+    /// Le même texte que l'application Android, mot pour mot.
+    static let repliExplication = "Si l'annuaire local se tait, les machines du domaine tiennent leur bail chez les racines, et y reviennent dès qu'il répond. Pendant ce silence, les racines voient les baux du domaine."
     static let repliPermis = "permis"
     static let repliRefuse = "non"
 
