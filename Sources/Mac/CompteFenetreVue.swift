@@ -135,9 +135,10 @@ struct AppareilsSection: View {
     /// combien d'appareils tiennent le compte. Le réglage est retenu.
     @AppStorage("appareils.revoques.visibles") private var revoquesVisibles = false
 
-    /// Ce qu'on montre : tous, ou les vivants seulement.
+    /// Ce qu'on montre : tous, ou les vivants seulement — la règle de la
+    /// barre latérale aussi (``ArbreLateral/appareils(_:revoquesVisibles:)``).
     private var appareilsMontres: [Appareil] {
-        revoquesVisibles ? donnees.appareils : donnees.appareils.filter { !$0.estRevoque }
+        ArbreLateral.appareils(donnees.appareils, revoquesVisibles: revoquesVisibles)
     }
 
     private var nombreDeRevoques: Int { donnees.appareils.filter(\.estRevoque).count }
@@ -187,12 +188,12 @@ struct AppareilsSection: View {
 
     private func ligne(_ appareil: Appareil) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icone(appareil)).font(.title3)
+            Image(systemName: appareil.icone).font(.title3)
                 .foregroundStyle(appareil.estRevoque ? Color.secondary : Couleurs.accent)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
-                    Text(appareil.estCeluiCi ? (Host.current().localizedName ?? appareil.titre) : appareil.titre)
+                    Text(appareil.titreAffiche)
                         .font(.body.weight(.medium))
                         .foregroundStyle(appareil.estRevoque ? .secondary : .primary)
                     if appareil.estCeluiCi { Text("cet appareil").font(.caption).foregroundStyle(.secondary) }
@@ -214,14 +215,6 @@ struct AppareilsSection: View {
         .padding(12)
     }
 
-    private func icone(_ appareil: Appareil) -> String {
-        switch appareil.estCeluiCi ? .macos : appareil.description?.plateforme {
-        case .macos: "laptopcomputer"
-        case .android: "candybarphone"
-        case .ios, nil: "iphone.gen3"
-        }
-    }
-
     private func sousTitre(_ appareil: Appareil) -> String {
         if appareil.estRevoque { return appareil.revoqueLe.map { "révoqué le \($0.jour)" } ?? "révoqué" }
         var morceaux = [appareil.enroleLe.map { "enrôlé le \($0.jour)" } ?? "enrôlé"]
@@ -235,6 +228,108 @@ struct AppareilsSection: View {
     }
 
     private func revoquer(_ appareil: Appareil) async {
+        do {
+            try await session.annuaire.revoquerAppareil(appareil.id)
+            erreur = nil
+            await donnees.recharger(session)
+        } catch {
+            erreur = error.messageAnnuaire
+        }
+    }
+}
+
+extension Appareil {
+    /// L'icône de sa plate-forme ; cet appareil est le Mac qui l'affiche.
+    var icone: String {
+        switch estCeluiCi ? .macos : description?.plateforme {
+        case .macos: "laptopcomputer"
+        case .android: "candybarphone"
+        case .ios, nil: "iphone.gen3"
+        }
+    }
+
+    /// Le titre à l'écran : pour cet appareil, le nom de ce Mac.
+    @MainActor var titreAffiche: String { estCeluiCi ? (Host.current().localizedName ?? titre) : titre }
+}
+
+/// Un appareil, seul : ce que la page Appareils dit de lui sur une ligne,
+/// mis en regard — l'entrée d'un appareil dans la barre latérale. Le même
+/// geste : révoquer, sauf cet appareil-ci, qui ne peut pas se révoquer
+/// lui-même.
+struct AppareilFenetreVue: View {
+    @Environment(Session.self) private var session
+    @Environment(Donnees.self) private var donnees
+    @Environment(MachineDeCeMac.self) private var machineDeCeMac: MachineDeCeMac?
+    let appareil: Appareil
+    @State private var confirmeRevocation = false
+    @State private var erreur: String?
+
+    var body: some View {
+        PageFenetre {
+            HStack(spacing: 12) {
+                Image(systemName: appareil.icone).font(.largeTitle)
+                    .foregroundStyle(appareil.estRevoque ? Color.secondary : Couleurs.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(appareil.titreAffiche).font(.title2.weight(.semibold))
+                    if appareil.estCeluiCi { Text("cet appareil").foregroundStyle(.secondary) }
+                }
+                if appareil.estRevoque { Badge("Révoqué", couleur: .secondary) }
+            }
+            if let erreur { Text(erreur).font(.callout).foregroundStyle(Couleurs.Texte.alerte) }
+            Carte(marges: 16) {
+                VStack(alignment: .leading, spacing: 12) {
+                    LigneAGeste("Identifiant") { TexteFixe(appareil.id.texte) } geste: { BoutonCopier(appareil.id.texte) }
+                    Divider()
+                    LigneAGeste("Modèle") {
+                        if let modele = appareil.description?.modele { Text(modele).textSelection(.enabled) } else { Text("non dit — l'appareil ne l'a pas posé").foregroundStyle(.secondary) }
+                    }
+                    Divider()
+                    LigneAGeste("Plate-forme") {
+                        if let plateforme = appareil.description?.plateforme { Text(plateforme.libelle) } else { Text("non dite").foregroundStyle(.secondary) }
+                    }
+                    Divider()
+                    LigneAGeste("Attestation") {
+                        if let attestation = appareil.attestation { Text(attestation.libelle) } else { Text("inconnue").foregroundStyle(.secondary) }
+                    }
+                    Divider()
+                    LigneAGeste("Enrôlé") {
+                        // L'annuaire ne range pas de date : seul l'appareil
+                        // qui a enrôlé la connaît.
+                        if let le = appareil.enroleLe { Text("le \(le.jour)") } else { Text("date inconnue — l'annuaire n'en range pas").foregroundStyle(.secondary) }
+                    }
+                    Divider()
+                    LigneAGeste("État") {
+                        if appareil.estRevoque {
+                            Text(appareil.revoqueLe.map { "révoqué le \($0.jour)" } ?? "révoqué")
+                        } else {
+                            Text(appareil.estCeluiCi ? "tient le compte — sa clé signe sous Touch ID" : "tient le compte")
+                        }
+                    }
+                    if appareil.estCeluiCi, let machine = donnees.machine(machineDeCeMac?.identifiant ?? appareil.id) {
+                        Divider()
+                        LigneAGeste("Aussi la machine") { Text(machine.titre) }
+                    }
+                }
+            }
+            Text("L'annuaire ne connaît de chaque appareil que son identifiant : c'est lui qui dit si un appareil est bien l'un des vôtres. Le modèle et la plate-forme sont ce que l'appareil dit de lui-même — de quoi le reconnaître, pas de quoi le prouver.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if appareil.estCeluiCi {
+                Text("Un appareil ne peut pas se révoquer lui-même : révoquez-le depuis un autre appareil du compte.")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if !appareil.estRevoque {
+                PiedDestructif(explication: "Cet appareil ne pourra plus administrer le compte. Il reste dans la liste, marqué.",
+                               titre: "Révoquer cet appareil…") { confirmeRevocation = true }
+            }
+        }
+        .navigationTitle(appareil.titreAffiche)
+        .confirmationDialog("Révoquer \(appareil.titre) ?", isPresented: $confirmeRevocation, titleVisibility: .visible) {
+            Button("Révoquer", role: .destructive) { Task { await revoquer() } }
+        } message: {
+            Text("Cet appareil ne pourra plus administrer le compte. Il reste dans la liste, marqué.")
+        }
+    }
+
+    private func revoquer() async {
         do {
             try await session.annuaire.revoquerAppareil(appareil.id)
             erreur = nil

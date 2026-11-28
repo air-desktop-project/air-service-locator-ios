@@ -1,10 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// La fenêtre de l'application : une barre latérale, une page.
+/// La fenêtre de l'application : une barre latérale, une vue détail.
 ///
-/// Compte, Machines (chacune sous son nom, avec sa puce), Appareils, Accès —
-/// et, dans la page, tout ce que le widget n'a pas la place de dire : les
+/// La barre latérale est un arbre (``BarreLateraleVue``) : Compte, Machines
+/// et chaque machine, Appareils et chaque appareil, Accès et chaque accès,
+/// puis la fédération — et, dans la vue détail, tout ce que le widget n'a pas la place de dire : les
 /// identifiants en entier, les dates, les verdicts, les gestes. Rien n'y est
 /// tronqué ; c'est la raison d'être de cette fenêtre.
 ///
@@ -20,6 +21,9 @@ struct FenetreVue: View {
     @Environment(EtatFenetre.self) private var etat
 
     @Environment(MachineDeCeMac.self) private var machineDeCeMac: MachineDeCeMac?
+    /// Les domaines, les paires et les inscriptions : lus pour l'arbre et
+    /// leurs pages, une fois pour la fenêtre.
+    @State private var lecture = LectureDeLaFederation()
 
     var body: some View {
         @Bindable var etat = etat
@@ -36,6 +40,9 @@ struct FenetreVue: View {
                     page
                 }
                 .toolbar { barreDOutils }
+                .environment(lecture)
+                .onChange(of: arbre) { _, arbre in retenir(arbre) }
+                .onAppear { retenir(arbre) }
                 .sheet(item: $etat.feuille) { feuille in
                     FeuilleVue(feuille: feuille)
                         .environment(session)
@@ -47,6 +54,10 @@ struct FenetreVue: View {
         }
         .frame(minWidth: 900, minHeight: 560)
         .task { await donnees.recharger(session) }
+        // La fédération suit chaque relecture et chaque relève.
+        .task(id: donnees.reluA) {
+            if session.compte != nil { await lecture.charger(session, donnees) }
+        }
         .onAppear { NSApp.setActivationPolicy(.regular) }
         .onDisappear { NSApp.setActivationPolicy(.accessory) }
     }
@@ -62,14 +73,11 @@ struct FenetreVue: View {
 
     // MARK: - La barre d'outils
 
-    /// Les pages de la fédération portent leurs propres gestes ; celles du
-    /// compte et des machines, ceux qui ajoutent une machine.
-    private var pageDesMachines: Bool {
-        switch etat.page {
-        case .domaines, .annuaireLocal, .administration: false
-        default: true
-        }
-    }
+    /// Les pages de la fédération — domaines, paires, inscriptions, et
+    /// chacun de leurs enfants — portent leurs propres gestes ; celles du
+    /// compte, des machines, des appareils et des accès, ceux qui ajoutent
+    /// une machine (``PageLaterale/estDeLaFederation``).
+    private var pageDesMachines: Bool { !(etat.page ?? .compte).estDeLaFederation }
 
     @ToolbarContentBuilder private var barreDOutils: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
@@ -99,96 +107,56 @@ struct FenetreVue: View {
 
     // MARK: - La barre latérale
 
+    /// La barre latérale (``BarreLateraleVue``), et à son pied l'annuaire et
+    /// l'application, versions comprises.
     private var lateral: some View {
-        @Bindable var etat = etat
-        // Tout en sections : une liste à sélection qui mêle lignes nues et
-        // sections perd la sélection des lignes qui suivent une section.
-        return List(selection: $etat.page) {
-            Section {
-                Label("Compte", systemImage: "person.crop.circle").tag(EtatFenetre.Page.compte)
+        BarreLateraleVue(arbre: arbre)
+            .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 320)
+            .safeAreaInset(edge: .bottom) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(session.annuaire.nom)\(versionDeLAnnuaire)")
+                    Text("\(Version.nomDeLApplication) \(Version.texte)")
+                }
+                .font(.caption2).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
             }
-            Section {
-                ForEach(donnees.machines) { machine in
-                    HStack(spacing: 8) {
-                        PastilleMac(couleur: machine.couleur)
-                        Text(machine.titre)
-                    }
-                    .tag(EtatFenetre.Page.machine(machine.id))
-                }
-                if donnees.machines.isEmpty {
-                    Text("Aucune machine").foregroundStyle(.secondary)
-                }
-            } header: {
-                HStack {
-                    Label("Machines", systemImage: "desktopcomputer")
-                    Spacer()
-                    PastilleCompteur(nombre: donnees.machines.count)
-                }
-                // UN EN-TÊTE DE SECTION N'A PAS LES MARGES D'UNE LIGNE :
-                // macOS lui en donne de plus larges, et sa pastille tombait
-                // quatorze points à droite de celles d'« Appareils » et
-                // d'« Accès ». Le décalage se reprend ici, pour que les trois
-                // s'alignent sur le même bord.
-                .padding(.trailing, Self.ecartDeLEnTete)
-            }
-            Section {
-                HStack {
-                    Label("Appareils", systemImage: "iphone.gen3")
-                    Spacer()
-                    PastilleCompteur(nombre: donnees.appareilsVivants.count)
-                }
-                .tag(EtatFenetre.Page.appareils)
-                HStack {
-                    Label("Accès", systemImage: "key.horizontal")
-                    Spacer()
-                    // Les accès reçus jamais montrés — ce que la page « Accès »
-                    // marquera « nouveau », et remettra à zéro en s'ouvrant.
-                    if session.nouveautes > 0 {
-                        CompteurLateral(texte: "\(session.nouveautes) \(TextesNouveautes.marque)")
-                    }
-                    PastilleCompteur(nombre: donnees.autorisations.filter { !$0.estRevoquee }.count)
-                }
-                .tag(EtatFenetre.Page.acces)
-            }
-            // Selon ce que la racine sert : domaines depuis 0.23.0, annuaire
-            // local et administration depuis 0.27.0.
-            if case .some(.some(let version)) = donnees.versionAnnuaire, version.porteLesDomaines {
-                Section("Fédération") {
-                    Label(TextesDomaines.domaines, systemImage: "square.stack.3d.up").tag(EtatFenetre.Page.domaines)
-                    if version.porteLesAnnuairesLocaux {
-                        Label(TextesDomaines.annuaireLocal, systemImage: "server.rack").tag(EtatFenetre.Page.annuaireLocal)
-                        if donnees.administreLesRacines {
-                            HStack {
-                                Label(TextesDomaines.administration, systemImage: "checkmark.shield")
-                                Spacer()
-                                // Les demandes qui attendent une décision.
-                                if donnees.inscriptionsEnAttente > 0 {
-                                    CompteurLateral(texte: "\(donnees.inscriptionsEnAttente)")
-                                }
-                            }
-                            .tag(EtatFenetre.Page.administration)
-                        }
-                    }
-                }
-            }
-        }
-        .listStyle(.sidebar)
-        .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 280)
-        .safeAreaInset(edge: .bottom) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(session.annuaire.nom)\(versionDeLAnnuaire)")
-                Text("\(Version.nomDeLApplication) \(Version.texte)")
-            }
-            .font(.caption2).foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-        }
     }
 
-    /// Ce dont l'en-tête d'une section dépasse, à droite, une ligne
-    /// ordinaire de la barre latérale — mesuré sur macOS 15.
-    private static let ecartDeLEnTete: CGFloat = 14
+    @AppStorage("appareils.revoques.visibles") private var revoquesVisibles = false
+
+    /// L'arbre de la barre latérale, tiré de ce que la fenêtre sait. Une
+    /// branche jamais lue vaut `nil` (``ArbreLateral``) : avant la première
+    /// relecture, rien n'est encore « disparu ».
+    private var arbre: ArbreLateral {
+        var arbre = ArbreLateral()
+        if donnees.reluA != nil {
+            arbre.machines = donnees.machines.map(\.id)
+            arbre.appareils = ArbreLateral.appareils(donnees.appareils, revoquesVisibles: revoquesVisibles).map(\.id)
+            arbre.acces = ArbreLateral.acces(donnees.autorisations, moi: session.compte?.identifiant).map(\.id)
+        }
+        arbre.domaines = lecture.domaines?.map(\.id)
+        arbre.paires = lecture.locaux.map { ArbreLateral.paires($0).compactMap(\.membre) }
+        arbre.inscriptions = lecture.inscriptions?.map(\.membre)
+        if case .some(.some(let version)) = donnees.versionAnnuaire {
+            arbre.federation = version.porteLesDomaines
+            arbre.annuaireLocal = version.porteLesAnnuairesLocaux
+        }
+        arbre.administration = donnees.administreLesRacines
+        return arbre
+    }
+
+    /// Une entrée dont l'objet a disparu — machine oubliée, appareil
+    /// révoqué et masqué, domaine supprimé, inscription décidée — renvoie
+    /// à son parent. Rien ne bouge tant que la première relecture n'a pas
+    /// conclu : la version de l'annuaire, qui dit si la fédération existe,
+    /// n'est pas encore connue.
+    private func retenir(_ arbre: ArbreLateral) {
+        guard donnees.reluA != nil else { return }
+        let retenue = arbre.retenue(etat.page)
+        if retenue != etat.page { etat.page = retenue }
+    }
 
     private var versionDeLAnnuaire: String {
         switch donnees.versionAnnuaire {
@@ -204,6 +172,8 @@ struct FenetreVue: View {
         switch etat.page {
         case .compte, .none:
             CompteFenetreVue()
+        case .machines:
+            MachinesFenetreVue()
         case let .machine(id):
             if let machine = donnees.machine(id) {
                 MachineFenetreVue(machine: machine)
@@ -212,16 +182,35 @@ struct FenetreVue: View {
             }
         case .appareils:
             AppareilsFenetreVue()
+        case let .appareil(id):
+            if let appareil = donnees.appareils.first(where: { $0.id == id }) {
+                AppareilFenetreVue(appareil: appareil)
+            } else {
+                ContentUnavailableView("Cet appareil n'est plus dans l'annuaire", systemImage: "iphone.gen3")
+            }
         case .acces:
             AccesFenetreVue()
-        // La fédération a ses pages à elle sur le Mac, en tuiles ; les
-        // domaines ont leur propre pile : le détail d'un domaine s'y empile.
+        case let .unAcces(id):
+            if let autorisation = donnees.autorisations.first(where: { $0.id == id }) {
+                UnAccesFenetreVue(autorisation: autorisation)
+            } else {
+                ContentUnavailableView("Cet accès n'est plus dans l'annuaire", systemImage: "key.horizontal")
+            }
+        // La fédération a ses pages à elle sur le Mac, en tuiles ; le
+        // détail d'un domaine, d'une paire, d'une inscription est une entrée
+        // de la barre latérale, sous la sienne.
         case .domaines:
-            NavigationStack { DomainesFenetreVue() }
+            DomainesFenetreVue()
+        case let .domaine(id):
+            DomaineFenetreVue(id: id, lecture: lecture)
         case .annuaireLocal:
             AnnuaireLocalFenetreVue()
+        case let .paire(n):
+            AnnuaireLocalFenetreVue(seule: n)
         case .administration:
             AdministrationFenetreVue()
+        case let .inscription(membre):
+            AdministrationFenetreVue(seule: membre)
         }
     }
 }

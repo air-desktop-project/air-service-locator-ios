@@ -266,3 +266,62 @@ struct MachinesVisiblesMac: View {
         }
     }
 }
+
+/// Un accès, seul — l'entrée d'un accès dans la barre latérale : ce que la
+/// page Accès dit de lui, et le même geste. Accordé par moi : je le
+/// révoque. Reçu : je vois ce qu'il me donne à voir.
+///
+/// Les marques « nouveau » restent l'affaire de la page Accès, qui les
+/// remet à zéro en s'ouvrant : ouvrir un accès ici n'en démarque aucun.
+struct UnAccesFenetreVue: View {
+    @Environment(Session.self) private var session
+    @Environment(Donnees.self) private var donnees
+    let autorisation: Autorisation
+    @State private var confirmeRevocation = false
+    @State private var erreur: String?
+
+    private var sens: LigneAcces.Sens { autorisation.accordeePar == session.compte?.identifiant ? .accordee : .recue }
+
+    var body: some View {
+        PageFenetre {
+            Titre(sens == .accordee ? "Accordé par moi" : "Accordé à moi")
+            if let erreur { Text(erreur).font(.callout).foregroundStyle(Couleurs.Texte.alerte) }
+            Carte(marges: 14) {
+                VStack(alignment: .leading, spacing: 10) {
+                    LigneAcces(autorisation: autorisation, machines: donnees.machines, sens: sens)
+                    if sens == .recue, !autorisation.estRevoquee {
+                        Divider()
+                        MachinesVisiblesMac(de: autorisation.accordeePar)
+                    }
+                }
+            }
+            Text(sens == .accordee
+                 ? "Retirer suffit : il n'y a aucun jeton à récupérer."
+                 : "Utiliser un service hébergé ailleurs, c'est laisser une trace chez son propriétaire : c'est son annuaire qui journalise vos résolutions, pendant quatre-vingt-dix jours.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if sens == .accordee, !autorisation.estRevoquee {
+                PiedDestructif(explication: "Effet immédiat. L'accès reste dans la liste, barré.",
+                               titre: "Révoquer cet accès…") { confirmeRevocation = true }
+            }
+        }
+        .navigationTitle(sens == .accordee ? (autorisation.etiquette.isEmpty ? "Accès sans étiquette" : autorisation.etiquette)
+                                           : "Accordé par \(autorisation.accordeePar.abrege)")
+        .confirmationDialog("Révoquer cet accès ?", isPresented: $confirmeRevocation, titleVisibility: .visible) {
+            Button("Révoquer", role: .destructive) { Task { await revoquer() } }
+        } message: {
+            Text("Effet immédiat. L'accès reste dans la liste, barré.")
+        }
+    }
+
+    private func revoquer() async {
+        do {
+            try await session.annuaire.revoquerAutorisation(autorisation.id)
+            erreur = nil
+            // Révoqué, il quitte la barre latérale : sa page revient à
+            // « Accès », où il reste, barré.
+            await donnees.recharger(session)
+        } catch {
+            erreur = error.messageAnnuaire
+        }
+    }
+}
