@@ -8,7 +8,9 @@ import SwiftUI
 /// sélectionne (toutes les machines, en tableau), et sous elle, chaque
 /// machine. De même Appareils et chaque appareil, Accès et chaque accès,
 /// puis, sous « Fédération », Domaines et chaque domaine, Annuaire local et
-/// chaque paire, Administration et chaque inscription en attente. Ce que
+/// chaque paire, Administration et chaque inscription en attente. Sous
+/// chaque domaine, un troisième rang : les machines qui y sont rangées
+/// (0.36.0), les miennes comme celles d'autres comptes. Ce que
 /// l'arbre contient, et où revient une sélection dont l'objet a disparu, se
 /// décide dans ``ArbreLateral`` ; cette vue ne fait que le dessiner.
 ///
@@ -39,6 +41,9 @@ struct BarreLateraleVue: View {
     @AppStorage("barreLaterale.deplie.domaines") private var deplieDomaines = true
     @AppStorage("barreLaterale.deplie.annuaireLocal") private var deplieAnnuaireLocal = false
     @AppStorage("barreLaterale.deplie.administration") private var deplieAdministration = true
+    /// Les domaines REPLIÉS, leurs identifiants séparés d'une espace : un
+    /// domaine neuf arrive déplié, ses machines en vue.
+    @AppStorage("barreLaterale.replies.domaines") private var domainesReplies = ""
 
     var body: some View {
         @Bindable var etat = etat
@@ -116,7 +121,18 @@ struct BarreLateraleVue: View {
         } else {
             DisclosureGroup(isExpanded: deplie) {
                 ForEach(enfants, id: \.self) { enfant in
-                    ligne(enfant).tag(enfant)
+                    let petitsEnfants = arbre.enfants(de: enfant)
+                    if petitsEnfants.isEmpty {
+                        ligne(enfant).tag(enfant)
+                    } else {
+                        DisclosureGroup(isExpanded: deplieSousDomaines(enfant)) {
+                            ForEach(petitsEnfants, id: \.self) { petit in
+                                ligne(petit).tag(petit)
+                            }
+                        } label: {
+                            ligne(enfant).tag(enfant)
+                        }
+                    }
                 }
             } label: {
                 etiquette().tag(page)
@@ -154,6 +170,16 @@ struct BarreLateraleVue: View {
                 Text(domaine.alias ?? domaine.id.abrege)
                     .help(domaine.id.texte)
             }
+        case let .machineDuDomaine(d, m):
+            if let rangee = lecture.domaine(d)?.machines.first(where: { $0.id == m }) {
+                let aMoi = rangee.proprietaire == session.compte?.identifiant
+                HStack(spacing: 8) {
+                    PastilleMac(couleur: donnees.machine(m)?.couleur ?? Couleurs.parti)
+                    Text(rangee.titre)
+                        .foregroundStyle(aMoi ? .primary : .secondary)
+                }
+                .help(aMoi ? "\(m.texte) · à vous" : "\(m.texte) · \(rangee.proprietaire.texte)")
+            }
         case let .paire(n):
             HStack(spacing: 8) {
                 PastilleMac(couleur: couleur(de: n))
@@ -179,9 +205,26 @@ struct BarreLateraleVue: View {
         }
     }
 
+    /// L'état déplié d'un nœud du troisième rang — un domaine.
+    private func deplieSousDomaines(_ page: PageLaterale) -> Binding<Bool> {
+        guard case let .domaine(d) = page else { return .constant(true) }
+        return Binding(
+            get: { !domainesReplies.split(separator: " ").contains(Substring(d.texte)) },
+            set: { ouvert in
+                var replies = domainesReplies.split(separator: " ").map(String.init).filter { $0 != d.texte }
+                if !ouvert { replies.append(d.texte) }
+                domainesReplies = replies.joined(separator: " ")
+            })
+    }
+
     /// Une page ouverte sous une branche repliée déplie la branche : la
     /// sélection doit se voir.
     private func deplier(pour page: PageLaterale?) {
+        if case let .machineDuDomaine(d, _) = page {
+            deplieDomaines = true
+            deplieSousDomaines(.domaine(d)).wrappedValue = true
+            return
+        }
         switch page?.parent {
         case .machines: deplieMachines = true
         case .appareils: deplieAppareils = true
