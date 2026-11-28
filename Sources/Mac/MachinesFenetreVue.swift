@@ -34,7 +34,13 @@ struct MachinesFenetreVue: View {
                     tableau
                     Text("Double-cliquez une machine pour ouvrir sa page. Les adresses IP sont celles sous lesquelles l'annuaire voit ses services annoncés — observées, donc celle de la box derrière un NAT ; une machine sans service annoncé n'en a aucune de connue.")
                         .font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                        // PAS DE `.fixedSize(horizontal: false, vertical: true)`
+                        // ICI. Sous un `Table`, dans la vue détail d'un
+                        // `NavigationSplitView`, il fait cesser tout dessin
+                        // de la fenêtre — barre latérale comprise — sur
+                        // macOS 15 (0.33.0, reproduit le 2026-11-28 dans un
+                        // harnais minimal : sans lui, tout se dessine). La
+                        // légende passe à la ligne d'elle-même.
                         .padding(.horizontal, 16).padding(.vertical, 10)
                 }
             }
