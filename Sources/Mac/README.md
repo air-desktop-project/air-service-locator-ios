@@ -11,8 +11,12 @@ vit : un popover se ferme dès qu'il perd le focus, et Touch ID le lui fait
 perdre.
 
 **La fenêtre** est une vraie fenêtre d'application (`FenetreVue`) : une barre
-latérale — Compte, Machines (chacune sous son nom, avec sa puce), Appareils,
-Accès, les versions en pied — et des pages où rien n'est tronqué :
+latérale en arbre (`BarreLateraleVue`, depuis 0.33.0) — Compte ; Machines
+(toutes, en tableau : identifiant, nom, adresses IP) et sous elle chaque
+machine avec sa puce ; Appareils et chaque appareil ; Accès et chaque accès ;
+puis, sous Fédération, Domaines et chaque domaine, Annuaire local et chaque
+paire, Administration et chaque inscription en attente ; les versions en
+pied — et une vue détail où rien n'est tronqué :
 identifiants complets, dates, verdicts de sonde, commande `asl` entière, et
 tous les gestes (déclarer, enrôler, révoquer, émettre un code, renommer,
 accorder un accès, alias). La barre d'outils porte « Ajouter une machine »,

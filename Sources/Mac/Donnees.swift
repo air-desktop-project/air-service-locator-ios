@@ -222,7 +222,8 @@ final class Donnees {
 
     func machine(_ id: Identifiant) -> Machine? { machines.first { $0.id == id } }
 
-    /// La page d'administration a tranché : le compteur suit sans relire tout.
+    /// Les inscriptions ont été relues (la page d'administration, la
+    /// lecture de la fédération) : le compteur suit sans relire tout.
     func inscriptionsRelues(_ nombre: Int) { inscriptionsEnAttente = nombre }
 
     /// Les appareils qui tiennent le compte — les révoqués restent dans
@@ -235,15 +236,9 @@ final class Donnees {
 @MainActor
 @Observable
 final class EtatFenetre {
-    enum Page: Hashable {
-        case compte
-        case machine(Identifiant)
-        case appareils
-        case acces
-        case domaines
-        case annuaireLocal
-        case administration
-    }
+    /// Les pages, et l'arbre qui les range : dans le cœur, pour que les
+    /// essais les tiennent (``PageLaterale``, ``ArbreLateral``).
+    typealias Page = PageLaterale
 
     var page: Page? = .compte
 

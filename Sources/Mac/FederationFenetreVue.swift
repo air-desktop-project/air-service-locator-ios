@@ -116,27 +116,40 @@ enum FeuilleAnnuaire: Identifiable {
     }
 }
 
+/// L'annuaire local : toutes ses paires, ou une seule — l'entrée d'une
+/// paire dans la barre latérale (`seule`, son titulaire), avec les mêmes
+/// gestes.
 struct AnnuaireLocalFenetreVue: View {
     @Environment(Session.self) private var session
     @Environment(Donnees.self) private var donnees
-    @State private var locaux: [AnnuaireLocal] = []
-    @State private var domaines: [Domaine] = []
-    @State private var charge = false
+    @Environment(LectureDeLaFederation.self) private var lecture
+    var seule: Identifiant? = nil
     @State private var feuille: FeuilleAnnuaire?
     @State private var aRetirer: Identifiant?
     @State private var secondARetirer: (membre: Identifiant, annuaire: Identifiant)?
     @State private var erreur: String?
 
+    private var locaux: [AnnuaireLocal] { lecture.listeDesLocaux }
+    private var domaines: [Domaine] { lecture.listeDesDomaines }
+    private var charge: Bool { lecture.locaux != nil }
+
     /// Les titulaires, sauf ceux qu'on a retirés : une paire retirée ne se
-    /// gère plus.
-    private var titulaires: [AnnuaireLocal] { locaux.filter { $0.estTitulaire && $0.etat != .retiree } }
-    /// Les déclarations dont la machine n'a pas encore présenté le code.
-    private var declarations: [AnnuaireLocal] { locaux.filter { $0.membre == nil && $0.annuaire == nil && $0.etat == .attendue } }
+    /// gère plus. La règle est celle de l'arbre (``ArbreLateral/paires(_:)``).
+    private var titulaires: [AnnuaireLocal] {
+        ArbreLateral.paires(locaux).filter { seule == nil || $0.membre == seule }
+    }
+    /// Les déclarations dont la machine n'a pas encore présenté le code —
+    /// sur la page de l'annuaire local seulement, pas sur celle d'une paire.
+    private var declarations: [AnnuaireLocal] {
+        seule != nil ? [] : locaux.filter { $0.membre == nil && $0.annuaire == nil && $0.etat == .attendue }
+    }
 
     var body: some View {
-        PageFenetre(introduction: "Une machine de votre compte qui sert elle-même vos domaines, inscrite auprès des racines. Une paire tient au plus deux membres : le titulaire et son secours.") {
-            if let erreur { Text(erreur).foregroundStyle(Couleurs.Texte.alerte) }
-            if charge && titulaires.isEmpty && declarations.isEmpty {
+        PageFenetre(introduction: seule == nil ? "Une machine de votre compte qui sert elle-même vos domaines, inscrite auprès des racines. Une paire tient au plus deux membres : le titulaire et son secours." : nil) {
+            if let erreur = erreur ?? lecture.erreurLocaux { Text(erreur).foregroundStyle(Couleurs.Texte.alerte) }
+            if seule != nil, charge, titulaires.isEmpty {
+                ContentUnavailableView("Cette paire n'est plus dans l'annuaire", systemImage: "server.rack")
+            } else if charge && titulaires.isEmpty && declarations.isEmpty {
                 ContentUnavailableView("Aucun annuaire local", systemImage: "server.rack",
                                        description: Text("Déclarez-en un avec « Déclarer un annuaire local… » : l'application donne le code que la machine présentera aux racines."))
             }
@@ -156,12 +169,14 @@ struct AnnuaireLocalFenetreVue: View {
                 }
             }
         }
-        .navigationTitle(TextesDomaines.annuaireLocal)
+        .navigationTitle(seule.map { "\(TextesDomaines.annuaireLocal) — \($0.abrege)" } ?? TextesDomaines.annuaireLocal)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { feuille = .declarer(titulaire: nil) } label: { Label("Déclarer un annuaire local…", systemImage: "plus") }
-                    .labelStyle(.titleAndIcon)
-                    .help("Déclarer un annuaire local — obtenir le code que la machine présentera")
+                if seule == nil {
+                    Button { feuille = .declarer(titulaire: nil) } label: { Label("Déclarer un annuaire local…", systemImage: "plus") }
+                        .labelStyle(.titleAndIcon)
+                        .help("Déclarer un annuaire local — obtenir le code que la machine présentera")
+                }
             }
         }
         .sheet(item: $feuille) { feuille in
@@ -182,7 +197,6 @@ struct AnnuaireLocalFenetreVue: View {
         } message: {
             Text("La paire reste, servie par son titulaire seul, sans secours.")
         }
-        .task(id: donnees.reluA) { await charger() }
     }
 
     @ViewBuilder private func tuile(_ titulaire: AnnuaireLocal) -> some View {
@@ -277,21 +291,15 @@ struct AnnuaireLocalFenetreVue: View {
     }
 
     private func charger() async {
-        do {
-            locaux = try await session.annuaire.annuairesLocaux()
-            domaines = (try? await session.annuaire.domaines()) ?? []
-            erreur = nil
-        } catch {
-            erreur = error.messageAnnuaire
-        }
-        charge = true
+        await lecture.charger(session, donnees)
     }
 
     private func faire(_ geste: @MainActor () async throws -> Void) async {
         do {
             try await geste()
-            await charger()
+            erreur = nil
             await donnees.recharger(session)
+            await charger()
         } catch {
             erreur = error.messageAnnuaire
         }
@@ -414,27 +422,37 @@ private struct FeuilleAnnuaireVue: View {
 
 // MARK: - L'administration des racines
 
+/// Les inscriptions en attente : toutes, ou une seule — l'entrée d'une
+/// inscription dans la barre latérale (`seule`, son membre), avec les
+/// mêmes gestes.
 struct AdministrationFenetreVue: View {
     @Environment(Session.self) private var session
     @Environment(Donnees.self) private var donnees
-    @State private var inscriptions: [Inscription] = []
-    @State private var charge = false
+    @Environment(LectureDeLaFederation.self) private var lecture
+    var seule: Identifiant? = nil
     @State private var aDecider: (Inscription, Bool)?
     @State private var erreur: String?
 
+    private var inscriptions: [Inscription] {
+        (lecture.inscriptions ?? []).filter { seule == nil || $0.membre == seule }
+    }
+    private var charge: Bool { lecture.inscriptions != nil }
+
     var body: some View {
         Group {
-            if charge && inscriptions.isEmpty && erreur == nil {
+            if seule != nil, charge, inscriptions.isEmpty {
+                ContentUnavailableView("Cette inscription n'est plus en attente", systemImage: "checkmark.shield")
+            } else if charge && inscriptions.isEmpty && (erreur ?? lecture.erreurInscriptions) == nil {
                 ContentUnavailableView("Aucune inscription en attente", systemImage: "checkmark.shield",
                                        description: Text("Quand un annuaire local demande à être inscrit auprès des racines, sa demande apparaît ici pour être acceptée ou refusée."))
             } else {
                 PageFenetre(introduction: "Les annuaires locaux qui demandent à être inscrits auprès des racines. Chaque décision demande confirmation.") {
-                    if let erreur { Text(erreur).foregroundStyle(Couleurs.Texte.alerte) }
+                    if let erreur = erreur ?? lecture.erreurInscriptions { Text(erreur).foregroundStyle(Couleurs.Texte.alerte) }
                     ForEach(inscriptions) { tuile($0) }
                 }
             }
         }
-        .navigationTitle(TextesDomaines.administration)
+        .navigationTitle(seule.map { "\(TextesDomaines.administration) — \($0.abrege)" } ?? TextesDomaines.administration)
         .confirmationDialog(aDecider.map { $0.1 ? TextesDomaines.accepter : TextesDomaines.refuser } ?? "",
                             isPresented: Binding(get: { aDecider != nil }, set: { if !$0 { aDecider = nil } }),
                             titleVisibility: .visible) {
@@ -450,7 +468,6 @@ struct AdministrationFenetreVue: View {
                      : TextesDomaines.confirmerRefus)
             }
         }
-        .task(id: donnees.reluA) { await charger() }
     }
 
     private func tuile(_ inscription: Inscription) -> some View {
@@ -476,21 +493,13 @@ struct AdministrationFenetreVue: View {
         }
     }
 
-    private func charger() async {
-        do {
-            inscriptions = try await session.annuaire.inscriptions() ?? []
-            donnees.inscriptionsRelues(inscriptions.count)
-            erreur = nil
-        } catch {
-            erreur = error.messageAnnuaire
-        }
-        charge = true
-    }
-
     private func decider(_ inscription: Inscription, _ accepte: Bool) async {
         do {
             try await session.annuaire.decider(inscription: inscription.membre, accepte: accepte)
-            await charger()
+            erreur = nil
+            // Décidée, l'inscription quitte la liste — et la barre
+            // latérale, qui renvoie sa page à « Administration ».
+            await lecture.charger(session, donnees)
         } catch {
             erreur = error.messageAnnuaire
         }

@@ -21,37 +21,98 @@ enum FeuilleDomaine: Identifiable {
     }
 }
 
-/// Ce que les deux pages des domaines relisent : les domaines avec leur
-/// détail (pour les machines rangées), les annuaires locaux (pour les
-/// adresses et le geste de confier), et si la racine sait confier.
+/// Ce que la fédération montre, lu une fois pour la fenêtre : les domaines
+/// avec leur détail (pour les machines rangées), les annuaires locaux (pour
+/// les adresses, les paires et le geste de confier), et les inscriptions en
+/// attente quand ce compte administre les racines.
+///
+/// # Une lecture pour l'arbre et ses pages
+///
+/// Chaque page la relisait pour elle seule ; la barre latérale range
+/// désormais chaque domaine, chaque paire, chaque inscription sous son
+/// entrée, et doit donc les connaître quelle que soit la page ouverte. La
+/// fenêtre la tient (`FenetreVue`) et la relit avec chaque relecture et
+/// chaque relève (`Donnees.reluA`) ; les pages la lisent, et la relancent
+/// après un geste.
+///
+/// **Une liste qui échoue garde la précédente**, comme ``Donnees`` : une
+/// panne passagère ne vide pas l'arbre, ni ne renvoie la sélection au
+/// parent. `nil` veut dire « pas encore lu » (``ArbreLateral``).
 @MainActor
 @Observable
-final class LectureDesDomaines {
-    private(set) var domaines: [Domaine] = []
-    private(set) var locaux: [AnnuaireLocal] = []
+final class LectureDeLaFederation {
+    private(set) var domaines: [Domaine]?
+    private(set) var locaux: [AnnuaireLocal]?
+    private(set) var inscriptions: [Inscription]?
     private(set) var confierPossible = false
-    private(set) var charge = false
     var erreur: String?
+    var erreurLocaux: String?
+    var erreurInscriptions: String?
+
+    /// Les domaines ont-ils été lus au moins une fois ?
+    var charge: Bool { domaines != nil }
+    var listeDesDomaines: [Domaine] { domaines ?? [] }
+    var listeDesLocaux: [AnnuaireLocal] { locaux ?? [] }
 
     /// Les titulaires acceptés de ce compte : à qui l'on peut confier.
-    var titulaires: [AnnuaireLocal] { locaux.filter { $0.estTitulaire && $0.etat == .acceptee } }
+    var titulaires: [AnnuaireLocal] { listeDesLocaux.filter { $0.estTitulaire && $0.etat == .acceptee } }
 
-    func charger(_ session: Session) async {
+    /// La relecture en cours, que les appels suivants rejoignent — la
+    /// relève et un geste peuvent la demander en même temps.
+    private var relecture: Task<Void, Never>?
+
+    /// Relit ce que l'annuaire sert : rien sans domaines (avant 0.23.0),
+    /// ni annuaires locaux avant 0.27.0, ni inscriptions sans le droit de
+    /// les décider.
+    func charger(_ session: Session, _ donnees: Donnees) async {
+        if let relecture { return await relecture.value }
+        // SANS GESTE : elle suit chaque relève, fenêtre ouverte, et ne doit
+        // jamais faire surgir Touch ID d'elle-même (``SansGeste``). Connexion
+        // tombée, elle échoue et garde ce qu'elle avait ; la prochaine
+        // relecture demandée (⌘R) la refait.
+        let tache = Task { await SansGeste.$actif.withValue(true) { await relire(session, donnees) } }
+        relecture = tache
+        await tache.value
+        relecture = nil
+    }
+
+    private func relire(_ session: Session, _ donnees: Donnees) async {
+        guard case .some(.some(let version)) = donnees.versionAnnuaire, version.porteLesDomaines else { return }
         do {
             let liste = try await session.annuaire.domaines()
             var details: [Domaine] = []
             for domaine in liste { details.append((try? await session.annuaire.domaine(domaine.id)) ?? domaine) }
             domaines = details
-            confierPossible = (try? await session.annuaire.version())??.porteLesAnnuairesLocaux ?? false
-            locaux = confierPossible ? ((try? await session.annuaire.annuairesLocaux()) ?? []) : []
             erreur = nil
         } catch {
             erreur = error.messageAnnuaire
         }
-        charge = true
+        confierPossible = version.porteLesAnnuairesLocaux
+        if confierPossible {
+            do {
+                locaux = try await session.annuaire.annuairesLocaux()
+                erreurLocaux = nil
+            } catch {
+                erreurLocaux = error.messageAnnuaire
+            }
+        } else {
+            locaux = []
+        }
+        if confierPossible && donnees.administreLesRacines {
+            do {
+                let lues = try await session.annuaire.inscriptions() ?? []
+                inscriptions = lues
+                donnees.inscriptionsRelues(lues.count)
+                erreurInscriptions = nil
+            } catch {
+                erreurInscriptions = error.messageAnnuaire
+            }
+        } else {
+            inscriptions = []
+        }
     }
 
-    func domaine(_ id: Identifiant) -> Domaine? { domaines.first { $0.id == id } }
+    func domaine(_ id: Identifiant) -> Domaine? { domaines?.first { $0.id == id } }
 }
 
 // MARK: - La liste
@@ -59,24 +120,21 @@ final class LectureDesDomaines {
 struct DomainesFenetreVue: View {
     @Environment(Session.self) private var session
     @Environment(Donnees.self) private var donnees
-    @State private var lecture = LectureDesDomaines()
+    @Environment(LectureDeLaFederation.self) private var lecture
     @State private var feuille: FeuilleDomaine?
 
     var body: some View {
         PageFenetre(introduction: "Les domaines que vous possédez, et ceux où l'un de vos groupes tient un droit.") {
             if let erreur = lecture.erreur { Text(erreur).foregroundStyle(Couleurs.Texte.alerte) }
-            if lecture.charge && lecture.domaines.isEmpty {
+            if lecture.charge && lecture.listeDesDomaines.isEmpty {
                 ContentUnavailableView("Aucun domaine", systemImage: "square.stack.3d.up",
                                        description: Text("Un domaine range vos machines ; créez-en un avec « Créer un domaine… »."))
             }
-            ForEach(lecture.domaines) { domaine in
+            ForEach(lecture.listeDesDomaines) { domaine in
                 TuileDomaine(domaine: domaine, lecture: lecture, feuille: $feuille)
             }
         }
         .navigationTitle(TextesDomaines.domaines)
-        .navigationDestination(for: Identifiant.self) { id in
-            DomaineFenetreVue(id: id, lecture: lecture)
-        }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { feuille = .creer } label: { Label("Créer un domaine…", systemImage: "plus") }
@@ -88,7 +146,6 @@ struct DomainesFenetreVue: View {
             FeuilleDomaineVue(feuille: feuille, lecture: lecture)
                 .environment(session).environment(donnees)
         }
-        .task(id: donnees.reluA) { await lecture.charger(session) }
     }
 }
 
@@ -96,8 +153,9 @@ struct DomainesFenetreVue: View {
 /// entière avec le geste qui la change.
 private struct TuileDomaine: View {
     @Environment(Session.self) private var session
+    @Environment(EtatFenetre.self) private var etat
     let domaine: Domaine
-    let lecture: LectureDesDomaines
+    let lecture: LectureDeLaFederation
     @Binding var feuille: FeuilleDomaine?
 
     private var estAMoi: Bool { domaine.proprietaire == session.compte?.identifiant }
@@ -115,7 +173,9 @@ private struct TuileDomaine: View {
                 if domaine.peut("administrer") {
                     Button("Renommer…") { feuille = .nom(domaine) }
                 }
-                NavigationLink(value: domaine.id) { Text("Ouvrir") }
+                // Le détail d'un domaine est une entrée de la barre
+                // latérale : l'ouvrir, c'est la sélectionner.
+                Button("Ouvrir") { etat.page = .domaine(domaine.id) }
                     .buttonStyle(.borderedProminent)
             }
             LigneAGeste("Identifiant") { TexteFixe(domaine.id.texte) } geste: { BoutonCopier(domaine.id.texte) }
@@ -151,10 +211,10 @@ struct BadgeDeRole: View {
 struct ValeurHebergement: View {
     @Environment(Session.self) private var session
     let domaine: Domaine
-    let lecture: LectureDesDomaines
+    let lecture: LectureDeLaFederation
 
     var body: some View {
-        let hebergement = Hebergement(domaine.hebergePar, racines: session.annuaires, locaux: lecture.locaux)
+        let hebergement = Hebergement(domaine.hebergePar, racines: session.annuaires, locaux: lecture.listeDesLocaux)
         VStack(alignment: .leading, spacing: 3) {
             switch domaine.hebergePar {
             case .racines:
@@ -164,7 +224,7 @@ struct ValeurHebergement: View {
                 }
             case let .annuaire(n):
                 HStack(spacing: 6) {
-                    Text(lecture.locaux.contains { $0.annuaire == n } ? "Mon annuaire local" : "L'annuaire local")
+                    Text(lecture.listeDesLocaux.contains { $0.annuaire == n } ? "Mon annuaire local" : "L'annuaire local")
                     TexteFixe(n.texte, secondaire: true)
                 }
                 ForEach(hebergement.serveurs) { serveur in
@@ -201,9 +261,9 @@ private struct MachinesEnLigne: View {
 struct DomaineFenetreVue: View {
     @Environment(Session.self) private var session
     @Environment(Donnees.self) private var donnees
-    @Environment(\.dismiss) private var retour
+    @Environment(EtatFenetre.self) private var etat
     let id: Identifiant
-    let lecture: LectureDesDomaines
+    let lecture: LectureDeLaFederation
 
     @State private var feuille: FeuilleDomaine?
     @State private var aRetirer: Domaine.MachineRangee?
@@ -351,7 +411,7 @@ struct DomaineFenetreVue: View {
     private func ranger(_ machine: Identifiant, dans domaine: Identifiant?) async {
         do {
             try await session.annuaire.ranger(machine: machine, dans: domaine)
-            await lecture.charger(session)
+            await lecture.charger(session, donnees)
             erreur = nil
         } catch {
             erreur = error.messageAnnuaire
@@ -363,7 +423,7 @@ struct DomaineFenetreVue: View {
         defer { repliEnCours = false }
         do {
             try await session.annuaire.permettreLeRepli(domaine, permis)
-            await lecture.charger(session)
+            await lecture.charger(session, donnees)
             erreur = nil
         } catch {
             erreur = error.messageAnnuaire
@@ -373,8 +433,9 @@ struct DomaineFenetreVue: View {
     private func supprimer() async {
         do {
             try await session.annuaire.supprimerDomaine(id)
-            await lecture.charger(session)
-            retour()
+            await lecture.charger(session, donnees)
+            // Le domaine n'est plus : retour à la liste, son parent.
+            etat.page = .domaines
         } catch {
             erreur = error.messageAnnuaire
         }
@@ -388,7 +449,7 @@ struct FeuilleDomaineVue: View {
     @Environment(Donnees.self) private var donnees
     @Environment(\.dismiss) private var fermer
     let feuille: FeuilleDomaine
-    let lecture: LectureDesDomaines
+    let lecture: LectureDeLaFederation
 
     @State private var alias = ""
     @State private var hebergeur: Identifiant?
@@ -491,7 +552,7 @@ struct FeuilleDomaineVue: View {
             defer { enCours = false }
             do {
                 try await geste()
-                await lecture.charger(session)
+                await lecture.charger(session, donnees)
                 await donnees.recharger(session)
                 fermer()
             } catch {
