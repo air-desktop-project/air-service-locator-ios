@@ -89,6 +89,81 @@ final class Donnees {
         await ecouter(session)
     }
 
+    // MARK: - La relève
+
+    /// Toutes les combien l'écran se remet à jour de lui-même.
+    ///
+    /// Quinze secondes : la moitié de l'inactivité d'un bail (30 s). Un
+    /// service parti se voit donc dans la demi-minute qui suit, et un service
+    /// revenu aussi — l'écran ne reste plus figé sur l'état du lancement.
+    static let cadence: Duration = .seconds(15)
+
+    /// La boucle de relève, une seule pour l'application.
+    private var releve: Task<Void, Never>?
+    /// Le tour de relève en cours, s'il y en a un.
+    private var tourDeReleve: Task<Void, Never>?
+
+    /// Relève l'état des machines, des appareils et des accès toutes les
+    /// ``cadence``, tant que l'application vit. Un second appel ne fait rien.
+    ///
+    /// # SUR LA CONNEXION TENUE, OU RIEN
+    ///
+    /// Une relève ne demande jamais Touch ID (``SansGeste``) : connexion
+    /// tombée, elle relit seulement « Connecté à … », pour que l'écran dise
+    /// « Non connecté », et attend que l'utilisateur relise (⌘R, ouvrir la
+    /// fenêtre) — c'est lui qui choisit quand prouver la clé. Elle ne relit
+    /// pas le compte : `rafraichirCompte` redécrit l'appareil à l'annuaire,
+    /// ce qui se fait après une preuve, pas tous les quarts de minute.
+    ///
+    /// **Elle ne se superpose à rien.** Une relecture complète en cours, ou
+    /// le tour précédent pas fini (un annuaire lent) : ce tour-ci passe.
+    func releverSansCesse(_ session: Session) {
+        guard releve == nil else { return }
+        releve = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.cadence)
+                guard let self else { return }
+                await self.relever(session)
+            }
+        }
+    }
+
+    private func relever(_ session: Session) async {
+        guard relecture == nil, tourDeReleve == nil, session.compte != nil else { return }
+        let tour = Task { await relireLesEtats(session) }
+        tourDeReleve = tour
+        await tour.value
+        tourDeReleve = nil
+    }
+
+    private func relireLesEtats(_ session: Session) async {
+        guard await session.annuaire.connexionTenue() else {
+            await session.relireRacineTenue()
+            return
+        }
+        await SansGeste.$actif.withValue(true) {
+            var fautes: [String] = []
+            do { machines = try await session.annuaire.machines() } catch { fautes.append(error.messageAnnuaire) }
+            do { appareils = try await session.annuaire.appareils() } catch { fautes.append(error.messageAnnuaire) }
+            do {
+                let lues = try await session.annuaire.autorisations()
+                autorisations = lues
+                // Le même constat que l'écoute : un accès neuf vu par la
+                // relève s'annonce aussi, une fois.
+                if let lecture = session.constater(lues), !lecture.nouvelles.isEmpty {
+                    await notifications.annoncer()
+                }
+            } catch {
+                fautes.append(error.messageAnnuaire)
+            }
+            erreur = fautes.isEmpty ? nil : fautes.joined(separator: " · ")
+            // `reluA` change : les pages qui suivent la relecture (domaines,
+            // annuaire local) se relisent avec elle.
+            reluA = .now
+        }
+        await session.relireRacineTenue()
+    }
+
     /// Écoute les nouvelles sur la connexion que la relecture vient de
     /// prouver — si elle n'écoute pas déjà.
     ///

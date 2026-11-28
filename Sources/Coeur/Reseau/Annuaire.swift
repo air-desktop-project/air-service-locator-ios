@@ -53,6 +53,26 @@ enum ErreurAnnuaire: Error, Equatable, Sendable {
     case inscriptionClose
 }
 
+/// Une lecture qui ne doit demander AUCUN geste : sur la connexion tenue, ou
+/// pas du tout.
+///
+/// # Pourquoi
+///
+/// Se reconnecter, c'est prouver la clé — un Touch ID. Une relecture que
+/// l'utilisateur demande peut le coûter ; une relecture qui revient seule
+/// toutes les quinze secondes, jamais : elle ferait surgir la demande sans
+/// raison visible, et sans fin si la connexion ne tient pas. Sous
+/// `SansGeste.$actif.withValue(true) { … }`, un annuaire dont la connexion
+/// est tombée échoue (``ErreurAnnuaire/reseau(_:)``) au lieu de se
+/// reconnecter. Le banc en mémoire n'a pas de geste, et l'ignore.
+///
+/// Vérifier la connexion avant de lire ne suffirait pas : elle peut tomber
+/// entre la vérification et la dixième requête de la relecture. C'est donc
+/// chaque requête qui décide, au moment où elle part.
+enum SansGeste {
+    @TaskLocal static var actif = false
+}
+
 /// La voie des applications mobiles (`docs/protocole.md` §2), telle que les
 /// écrans la voient.
 ///
