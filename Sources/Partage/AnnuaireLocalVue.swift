@@ -51,8 +51,23 @@ struct AnnuaireLocalVue: View {
                                     .font(.footnote.weight(.semibold))
                             }
                         }
-                        Text("\(annuaire.adresse) · \(TextesDomaines.etat(annuaire.etat))")
+                        if annuaire.etat == .acceptee {
+                            // Où il se joint maintenant, d'abord : ses
+                            // locateurs, que la machine republie quand son
+                            // préfixe change (décisions 57 et 81).
+                            Text(TextesDomaines.seJoint).font(.footnote).foregroundStyle(.secondary)
+                            ForEach(Array(annuaire.ouLeJoindre.enumerated()), id: \.offset) { _, adresse in
+                                Text(adresse).font(.footnote.monospaced()).textSelection(.enabled)
+                            }
+                            if annuaire.locateurs.isEmpty {
+                                Text(TextesDomaines.aucuneAdressePubliee).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                        Text("\(TextesDomaines.adresseDeclaree) : \(annuaire.adresse) · \(TextesDomaines.etat(annuaire.etat))")
                             .font(.footnote).foregroundStyle(.secondary)
+                        if annuaire.etat == .acceptee, !annuaire.locateurs.isEmpty {
+                            Text(TextesDomaines.adresseDeclareeDite(annuaire)).font(.footnote).foregroundStyle(.secondary)
+                        }
                         if annuaire.etat == .acceptee {
                             Text(TextesDomaines.voie(annuaire.voie)).font(.footnote)
                                 .foregroundStyle(annuaire.voie == .ouverte ? Couleurs.Texte.joignable : annuaire.voie == .tombee ? Couleurs.Texte.attention : .secondary)
