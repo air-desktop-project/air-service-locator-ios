@@ -343,7 +343,6 @@ enum TextesDomaines {
     // Où un membre se joint, et ce qu'il reste de l'adresse déclarée
     // (décisions 57 et 81) — à la lettre : Android dit les mêmes.
     static let seJoint = "Se joint à"
-    static let adressesPubliees = "les adresses que le membre publie aux racines"
     static let aucuneAdressePubliee = "aucune adresse publiée : l'adresse déclarée à l'inscription sert"
     static let adresseDeclaree = "Adresse déclarée à l'inscription"
     static let declareeNeSertPlus = "ne sert plus : le membre publie ses adresses"
