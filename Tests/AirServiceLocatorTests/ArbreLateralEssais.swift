@@ -38,6 +38,33 @@ struct ArbreLateralEssais {
         }
     }
 
+    /// Sous un domaine, ses machines (0.36.0) : un troisième rang, dont le
+    /// parent est le domaine — pas « Machines ».
+    @Test func lesMachinesSontSousLeurDomaine() {
+        var arbre = Self.arbreLu()
+        arbre.machinesDesDomaines = [Self.d1: [Self.m2, Self.m1]]
+        let enfants = arbre.enfants(de: .domaine(Self.d1))
+        #expect(enfants == [.machineDuDomaine(domaine: Self.d1, machine: Self.m2),
+                            .machineDuDomaine(domaine: Self.d1, machine: Self.m1)])
+        #expect(enfants.allSatisfy { $0.parent == .domaine(Self.d1) })
+        #expect(enfants.allSatisfy { $0.estDeLaFederation })
+    }
+
+    /// Une machine sortie du domaine renvoie au domaine ; un domaine pas
+    /// encore lu en détail garde la sélection ; le domaine disparu renvoie
+    /// à « Domaines ».
+    @Test func uneMachineSortieDuDomaineRenvoieAuDomaine() {
+        var arbre = Self.arbreLu()
+        let page = PageLaterale.machineDuDomaine(domaine: Self.d1, machine: Self.m2)
+        #expect(arbre.retenue(page) == page)
+        arbre.machinesDesDomaines = [Self.d1: [Self.m2]]
+        #expect(arbre.retenue(page) == page)
+        arbre.machinesDesDomaines = [Self.d1: [Self.m1]]
+        #expect(arbre.retenue(page) == .domaine(Self.d1))
+        arbre.domaines = []
+        #expect(arbre.retenue(page) == .domaines)
+    }
+
     /// Une branche jamais lue n'a pas d'enfants à dessiner — et n'est pas
     /// pour autant vide (plus bas).
     @Test func uneBrancheNonLueNaPasDEnfants() {

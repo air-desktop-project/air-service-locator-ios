@@ -561,3 +561,64 @@ struct FeuilleDomaineVue: View {
         }
     }
 }
+
+// MARK: - Une machine d'un autre compte, rangée dans un domaine
+
+/// Ce que la vue détail montre d'une machine rangée dans un domaine quand
+/// elle n'est PAS à ce compte : ce que le domaine en dit, rien de plus.
+///
+/// Une machine à moi ouvre sa page ordinaire (``MachineFenetreVue``) ;
+/// celle d'un autre n'a ni capacités, ni clé, ni gestes que ce compte
+/// puisse voir — son nom, son propriétaire, son écho si le domaine donne
+/// `voir` (décision 91), et ses services s'il les montre.
+struct MachineRangeeFenetreVue: View {
+    @Environment(Session.self) private var session
+    let domaine: Identifiant
+    let machine: Identifiant
+    let lecture: LectureDeLaFederation
+
+    /// `nil` tant que rien n'est lu, ou si le domaine ne les montre pas.
+    @State private var services: [Service]?
+
+    private var leDomaine: Domaine? { lecture.domaine(domaine) }
+    private var rangee: Domaine.MachineRangee? { leDomaine?.machines.first { $0.id == machine } }
+
+    var body: some View {
+        PageFenetre {
+            if let rangee, let leDomaine {
+                Carte(marges: 16) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        LigneAGeste("Nom") {
+                            if let nom = rangee.nom { Text(nom).textSelection(.enabled) } else { Text("inconnu").foregroundStyle(.secondary) }
+                        }
+                        if let alias = rangee.alias {
+                            Divider()
+                            LigneAGeste(TextesNoms.alias) { Text(alias).textSelection(.enabled) }
+                        }
+                        Divider()
+                        LigneAGeste("Identifiant") { TexteFixe(rangee.id.texte) }
+                        Divider()
+                        LigneAGeste("Propriétaire") { TexteFixe(rangee.proprietaire.texte) }
+                        Divider()
+                        LigneAGeste(TextesDomaines.domaineDeLaMachine) { Text(leDomaine.titre) }
+                        Divider()
+                        LigneAGeste(TextesEcho.titre) { EtatDEchoVue(echo: rangee.echo) }
+                        if leDomaine.montreLesServices {
+                            Divider()
+                            LigneAGeste("Services") { ServicesRangesVue(services: services) }
+                        }
+                    }
+                }
+                Text("Cette machine est à un autre compte : ce domaine en montre ce qu'il vous permet de voir.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                ContentUnavailableView("Cette machine n'est plus dans ce domaine", systemImage: "desktopcomputer")
+            }
+        }
+        .navigationTitle(rangee?.titre ?? machine.texte)
+        .task(id: leDomaine) {
+            guard let leDomaine, leDomaine.montreLesServices else { services = nil; return }
+            services = try? await session.annuaire.services(de: machine)
+        }
+    }
+}

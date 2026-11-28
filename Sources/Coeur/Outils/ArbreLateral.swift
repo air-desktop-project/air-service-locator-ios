@@ -16,6 +16,10 @@ import Foundation
 /// Chaque page à identifiant (`machine`, `appareil`…) est l'enfant d'une
 /// page sans identifiant (`machines`, `appareils`…) : ``parent`` le dit, et
 /// c'est là que revient la sélection quand l'objet disparaît.
+///
+/// **Un troisième rang** (0.36.0) : sous chaque domaine, les machines qui y
+/// sont rangées — ``machineDuDomaine(domaine:machine:)``, dont le parent
+/// est le domaine.
 enum PageLaterale: Hashable, Sendable {
     case compte
     /// Toutes les machines, en tableau.
@@ -28,6 +32,13 @@ enum PageLaterale: Hashable, Sendable {
     case unAcces(Identifiant)
     case domaines
     case domaine(Identifiant)
+    /// Une machine rangée dans un domaine, sous lui dans l'arbre.
+    ///
+    /// Pas ``machine(_:)`` : une machine à moi serait alors deux lignes au
+    /// même `tag` — sous « Machines » et sous son domaine —, et la liste ne
+    /// saurait laquelle surligner. Et une machine d'un autre compte n'est
+    /// pas sous « Machines » : la page qu'elle ouvre n'est pas la même.
+    case machineDuDomaine(domaine: Identifiant, machine: Identifiant)
     case annuaireLocal
     /// Une paire, désignée par son titulaire (`n-…`).
     case paire(Identifiant)
@@ -43,6 +54,7 @@ enum PageLaterale: Hashable, Sendable {
         case .appareil: .appareils
         case .unAcces: .acces
         case .domaine: .domaines
+        case let .machineDuDomaine(domaine, _): .domaine(domaine)
         case .paire: .annuaireLocal
         case .inscription: .administration
         case .compte, .machines, .appareils, .acces, .domaines, .annuaireLocal, .administration: nil
@@ -54,7 +66,7 @@ enum PageLaterale: Hashable, Sendable {
     /// machine.
     var estDeLaFederation: Bool {
         switch self {
-        case .domaines, .domaine, .annuaireLocal, .paire, .administration, .inscription: true
+        case .domaines, .domaine, .machineDuDomaine, .annuaireLocal, .paire, .administration, .inscription: true
         case .compte, .machines, .machine, .appareils, .appareil, .acces, .unAcces: false
         }
     }
@@ -79,6 +91,10 @@ struct ArbreLateral: Equatable, Sendable {
     var appareils: [Identifiant]? = nil
     var acces: [Identifiant]? = nil
     var domaines: [Identifiant]? = nil
+    /// Les machines rangées dans chaque domaine, dans l'ordre de sa page. Un
+    /// domaine absent de la table n'a pas été lu en détail : comme une
+    /// branche `nil`, il garde la sélection.
+    var machinesDesDomaines: [Identifiant: [Identifiant]] = [:]
     var paires: [Identifiant]? = nil
     var inscriptions: [Identifiant]? = nil
 
@@ -98,6 +114,7 @@ struct ArbreLateral: Equatable, Sendable {
         case .appareils: (appareils ?? []).map(PageLaterale.appareil)
         case .acces: (acces ?? []).map(PageLaterale.unAcces)
         case .domaines: (domaines ?? []).map(PageLaterale.domaine)
+        case let .domaine(d): (machinesDesDomaines[d] ?? []).map { .machineDuDomaine(domaine: d, machine: $0) }
         case .annuaireLocal: (paires ?? []).map(PageLaterale.paire)
         case .administration: (inscriptions ?? []).map(PageLaterale.inscription)
         default: []
@@ -116,6 +133,7 @@ struct ArbreLateral: Equatable, Sendable {
         case let .appareil(id): appareils?.contains(id) ?? true
         case let .unAcces(id): acces?.contains(id) ?? true
         case let .domaine(id): contient(.domaines) && (domaines?.contains(id) ?? true)
+        case let .machineDuDomaine(d, m): contient(.domaine(d)) && (machinesDesDomaines[d]?.contains(m) ?? true)
         case let .paire(id): contient(.annuaireLocal) && (paires?.contains(id) ?? true)
         case let .inscription(id): contient(.administration) && (inscriptions?.contains(id) ?? true)
         }

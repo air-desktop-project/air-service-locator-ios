@@ -137,6 +137,7 @@ struct FenetreVue: View {
             arbre.acces = ArbreLateral.acces(donnees.autorisations, moi: session.compte?.identifiant).map(\.id)
         }
         arbre.domaines = lecture.domaines?.map(\.id)
+        for domaine in lecture.domaines ?? [] { arbre.machinesDesDomaines[domaine.id] = domaine.machines.map(\.id) }
         arbre.paires = lecture.locaux.map { ArbreLateral.paires($0).compactMap(\.membre) }
         arbre.inscriptions = lecture.inscriptions?.map(\.membre)
         if case .some(.some(let version)) = donnees.versionAnnuaire {
@@ -203,6 +204,14 @@ struct FenetreVue: View {
             DomainesFenetreVue()
         case let .domaine(id):
             DomaineFenetreVue(id: id, lecture: lecture)
+        // Une machine à moi ouvre sa page, la même que sous « Machines » ;
+        // celle d'un autre compte, ce que le domaine en montre.
+        case let .machineDuDomaine(d, m):
+            if let machine = donnees.machine(m) {
+                MachineFenetreVue(machine: machine)
+            } else {
+                MachineRangeeFenetreVue(domaine: d, machine: m, lecture: lecture)
+            }
         case .annuaireLocal:
             AnnuaireLocalFenetreVue()
         case let .paire(n):
